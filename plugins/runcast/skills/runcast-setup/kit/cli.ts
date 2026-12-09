@@ -384,7 +384,10 @@ function webgl(runtime: string | null): void {
 
 /** Blender, for `scene assets` only (BLENDER from the environment or .env.local). Informational. */
 function blender(): void {
-  const setting = projectSetting("BLENDER");
+  // An empty BLENDER counts as unset, as in scene assets.
+  const file = path.join(projectDir, ".env.local");
+  const setting =
+    process.env.BLENDER || (existsSync(file) ? parseEnv(readFileSync(file, "utf-8")).BLENDER : undefined) || undefined;
   const found = findBlender(setting ? { ...process.env, BLENDER: setting } : process.env);
   if (found) console.log(`– Blender: ${found} (scene assets)`);
   else

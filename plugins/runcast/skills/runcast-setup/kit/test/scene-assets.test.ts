@@ -1,7 +1,8 @@
 // scene assets: where Blender is looked for, which set a name means, and
 // (where Blender is installed) a real build of a tiny set without the bake.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -110,6 +111,60 @@ test("a name that is both a scene and a world needs --world; a missing set names
   });
   const sceneOnly = project("scene-only", { "scenes/shop/set/build.py": BUILD });
   await assert.rejects(sceneAssets(sceneOnly, "shop", { bake: false, world: true }), /worlds\/shop\/set\/build\.py/);
+});
+
+test("BLENDER set but empty counts as unset: .env.local is read", async () => {
+  const cfg = project("empty-setting", {
+    "scenes/shop/set/build.py": BUILD,
+    ".env.local": "BLENDER=/from-env-local\n",
+  });
+  await withEnv({ BLENDER: "", PATH: "" }, async () => {
+    await assert.rejects(sceneAssets(cfg, "shop", { bake: false }), /BLENDER \(\/from-env-local\) does not run Blender/);
+  });
+});
+
+test("stopping scene assets stops Blender", { skip: process.platform === "win32" }, async () => {
+  // A Blender stand-in: answers --version, then sleeps on the build (its pid in a file).
+  const pidFile = path.join(dir, "fake-blender.pid");
+  const fake = path.join(dir, "fake-blender.sh");
+  writeFileSync(
+    fake,
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "Blender 9.9"; exit 0; fi\necho $$ > "${pidFile}"\nexec sleep 60\n`,
+    { mode: 0o755 },
+  );
+  const cfg = project("stopped", {
+    "recording.config.ts": `export default { dir: import.meta.dirname, name: "Demo", baseURL: "http://localhost" };\n`,
+    "scenes/shop/set/build.py": BUILD,
+  });
+  const child = spawn(process.execPath, [path.join(import.meta.dirname, "..", "scripts", "scene.ts"), "assets", "shop"], {
+    env: { ...process.env, REC_PROJECT: cfg.dir, BLENDER: fake },
+    stdio: "ignore",
+  });
+  const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
+  const until = async (ok: () => boolean, ms: number) => {
+    for (const end = Date.now() + ms; Date.now() < end; ) {
+      if (ok()) return true;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return ok();
+  };
+  try {
+    assert.ok(await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf-8").trim() !== "", 20_000), "the stand-in started");
+    const pid = Number(readFileSync(pidFile, "utf-8").trim());
+    child.kill("SIGTERM");
+    assert.equal(await exited, 143);
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    assert.ok(await until(() => !alive(), 5_000), `Blender (pid ${pid}) still runs after scene assets was stopped`);
+  } finally {
+    child.kill("SIGKILL");
+  }
 });
 
 test("scene assets builds a world's set into worlds/<name>/assets/", { skip: !blender }, async () => {

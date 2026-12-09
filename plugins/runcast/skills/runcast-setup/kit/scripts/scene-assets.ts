@@ -66,7 +66,7 @@ export function blenderCandidates(platform: NodeJS.Platform, env: Record<string,
 export function findBlender(env: Record<string, string | undefined> = process.env): string | null {
   const candidates = env.BLENDER ? [env.BLENDER] : blenderCandidates(process.platform, env);
   for (const candidate of candidates) {
-    const result = spawnSync(candidate, ["--version"], { env, stdio: "ignore", timeout: 30_000 });
+    const result = spawnSync(candidate, ["--version"], { env, stdio: "ignore", timeout: 10_000, killSignal: "SIGKILL" });
     if (result.status === 0) return onPath(candidate, env) ?? candidate;
   }
   return null;
@@ -104,13 +104,15 @@ export async function sceneAssets(
   if (found.length > 1) throw new Error(`"${target}" is both a scene and a world: pass --world to build the world.`);
   const folder = found[0];
   if (!folder) {
-    const names = checked.map((f) => path.relative(process.cwd(), build(f)));
+    // Forward slashes on every platform: the message reads the same everywhere.
+    const names = checked.map((f) => path.relative(process.cwd(), build(f)).split(path.sep).join("/"));
     throw new Error(`No set to build: ${names.join(" or ")} is missing.`);
   }
 
   const env = { ...process.env };
   const file = path.join(project.dir, ".env.local");
-  if (env.BLENDER === undefined && existsSync(file)) {
+  // An empty BLENDER counts as unset.
+  if (!env.BLENDER && existsSync(file)) {
     const value = parseEnv(readFileSync(file, "utf-8")).BLENDER;
     if (value) env.BLENDER = value;
   }
@@ -142,10 +144,30 @@ export async function sceneAssets(
   return assets;
 }
 
-/** Runs Blender, showing only the kit's lines and errors (the whole of a traceback). */
+/**
+ * Runs Blender, showing only the kit's lines and errors (the whole of a
+ * traceback). Stopping this process stops Blender too: a SIGINT or SIGTERM
+ * sent to node alone (a harness, CI, `kill <pid>`) would otherwise leave it
+ * baking for minutes.
+ */
 function runBlender(blender: string, args: Array<string>, cwd: string): Promise<{ built: boolean; status: number | null }> {
   return new Promise((resolve, reject) => {
     const child = spawn(blender, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const stopOn = (signal: NodeJS.Signals, code: number) => () => {
+      child.kill(signal);
+      process.exit(code);
+    };
+    const onInt = stopOn("SIGINT", 130);
+    const onTerm = stopOn("SIGTERM", 143);
+    const onExit = () => child.kill();
+    process.once("SIGINT", onInt);
+    process.once("SIGTERM", onTerm);
+    process.once("exit", onExit);
+    const release = () => {
+      process.off("SIGINT", onInt);
+      process.off("SIGTERM", onTerm);
+      process.off("exit", onExit);
+    };
     let built = false;
     let shownError = false;
     const tail: Array<string> = [];
@@ -168,8 +190,12 @@ function runBlender(blender: string, args: Array<string>, cwd: string): Promise<
     };
     watch(child.stdout);
     watch(child.stderr);
-    child.on("error", reject);
+    child.on("error", (error) => {
+      release();
+      reject(error);
+    });
     child.on("close", (status) => {
+      release();
       if ((!built || status !== 0) && !shownError) for (const line of tail) console.error(line);
       resolve({ built: built && status === 0, status });
     });
