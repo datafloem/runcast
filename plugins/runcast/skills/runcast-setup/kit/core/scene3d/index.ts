@@ -7,6 +7,7 @@ export { cameraAt, span, type CameraKey, type CameraPose, type Vec3 } from "./ti
 export { mulberry32 } from "./rng.ts";
 export { defineScene3d, type Scene3d, type Scene3dContext } from "./define.ts";
 export type { Headline } from "./headlines.ts";
+export type { ScreenAction, ScreenShot } from "../scene-contract.ts";
 export { LAYER_FX, LAYER_GLASS, LAYER_SOLID, type Look } from "./post.ts";
 export { block, daylight, desk, floor, rack, room, screen } from "./parts.ts";
 export { arc, braid, glowPoints, lightLine, type Effect, type TimeWindow } from "./fx.ts";

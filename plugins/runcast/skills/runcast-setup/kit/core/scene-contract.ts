@@ -33,6 +33,21 @@ export function sceneHash(dir: string): string {
   return hash.digest("hex").slice(0, 16);
 }
 
+/** One step of a screen's clip: what the recorded app does before and while it is captured. */
+export type ScreenAction = { click: string } | { fill: string; value: string } | { press: string } | { wait: number };
+
+/** An app screen shown in a 3D scene: the route it is recorded at, and what happens there. JSON-only data. */
+export interface ScreenShot {
+  id: string;
+  /** A path in the app, starting with "/". */
+  route: string;
+  /** The page size in CSS pixels the screen is recorded at. */
+  size?: { width: number; height: number };
+  /** Seconds of video, above 0 and up to 20. */
+  clip?: number;
+  steps?: Array<ScreenAction>;
+}
+
 /**
  * What is wrong with a scene's `window.runcastScene`, as sentences; empty
  * when it keeps the contract: `duration` (ms, above 0), `beats` ([{ id, at }]
@@ -49,6 +64,7 @@ export function sceneProblems(declared: unknown): Array<string> {
     start?: unknown;
     seek?: unknown;
     problems?: unknown;
+    screens?: unknown;
   };
   const problems: Array<string> = [];
   const duration = scene.duration;
@@ -63,6 +79,56 @@ export function sceneProblems(declared: unknown): Array<string> {
       problems.push(...(scene.problems as Array<string>));
     } else {
       problems.push("problems must be a list of sentences (strings).");
+    }
+  }
+  if (scene.screens !== undefined) {
+    if (!Array.isArray(scene.screens)) {
+      problems.push("screens must be a list of { id, route }.");
+    } else {
+      const ids = new Set<string>();
+      const positive = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n > 0;
+      for (const screen of scene.screens as Array<Record<string, unknown> | null>) {
+        const id = screen?.id;
+        if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id)) {
+          problems.push(`screen id ${JSON.stringify(id)} must be a word (letters, digits, - or _).`);
+          continue;
+        }
+        if (ids.has(id)) problems.push(`screen id "${id}" is used twice.`);
+        ids.add(id);
+        const route = screen?.route;
+        if (typeof route !== "string" || !route.startsWith("/")) {
+          problems.push(`screen "${id}": route must start with / (a path in the app, like "/orders").`);
+        }
+        const clip = screen?.clip;
+        if (clip !== undefined && !(typeof clip === "number" && Number.isFinite(clip) && clip > 0 && clip <= 20)) {
+          problems.push(`screen "${id}": clip must be seconds of video, above 0 and up to 20.`);
+        }
+        const size = screen?.size as { width?: unknown; height?: unknown } | null | undefined;
+        if (size !== undefined && !(typeof size === "object" && size !== null && positive(size.width) && positive(size.height))) {
+          problems.push(`screen "${id}": size must be { width, height } in whole pixels above 0.`);
+        }
+        const steps = screen?.steps;
+        if (steps !== undefined) {
+          if (!Array.isArray(steps)) {
+            problems.push(`screen "${id}": steps must be a list of actions.`);
+          } else {
+            steps.forEach((step: Record<string, unknown> | null, index: number) => {
+              const isText = (key: string) => typeof step?.[key] === "string";
+              const keys = step && typeof step === "object" ? Object.keys(step).sort().join(",") : "";
+              const valid =
+                (keys === "click" && isText("click")) ||
+                (keys === "fill,value" && isText("fill") && isText("value")) ||
+                (keys === "press" && isText("press")) ||
+                (keys === "wait" && typeof step?.wait === "number" && Number.isFinite(step.wait) && step.wait >= 0);
+              if (!valid) {
+                problems.push(
+                  `screen "${id}": step ${index + 1} must be one of { click }, { fill, value }, { press } or { wait } (ms).`,
+                );
+              }
+            });
+          }
+        }
+      }
     }
   }
   if (!Array.isArray(scene.beats)) {

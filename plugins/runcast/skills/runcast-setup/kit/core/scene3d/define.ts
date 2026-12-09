@@ -12,6 +12,7 @@ import { faceTags } from "./labels.ts";
 import { filesUnder, fileBytes, setWorldName } from "./files.ts";
 import { updateEffects } from "./fx.ts";
 import { mountHeadlines, type Headline } from "./headlines.ts";
+import type { ScreenShot } from "../scene-contract.ts";
 import { useRenderer } from "./parts.ts";
 import { createPost, DEFAULT_LOOK, LAYER_FX, LAYER_GLASS, LAYER_LABEL, type Look } from "./post.ts";
 import { mulberry32 } from "./rng.ts";
@@ -32,6 +33,8 @@ export interface Scene3d {
   /** A beat's effects at `t` ms: a pure function of t. */
   update?(t: number, ctx: Scene3dContext): void;
   headlines?: Array<Headline>;
+  /** App screens the scene shows: the CLI records each one and hands it to the scene as a video. */
+  screens?: Array<ScreenShot>;
   look?: Partial<Look>;
 }
 
@@ -54,6 +57,7 @@ interface Contract {
   start(): void;
   seek(ms: number): Promise<void>;
   problems: Array<string>;
+  screens?: Array<ScreenShot>;
 }
 
 declare global {
@@ -241,6 +245,7 @@ export function defineScene3d(def: Scene3d): void {
   const world = worldProblem(def.world, globalThis.__runcastWorld);
   if (world) problems.push(world);
   const contract: Contract = { duration, beats, start, seek, problems };
+  if (def.screens !== undefined) contract.screens = def.screens;
   window.runcastScene = contract;
 
   if (params.has("t")) seek(Number(params.get("t"))).catch(() => {});

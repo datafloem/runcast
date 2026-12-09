@@ -32,6 +32,14 @@ after(async () => {
 
 const start = () => {};
 
+test("screens are checked when present", () => {
+  const ok = { duration: 3000, start, seek: async () => {}, beats: [{ id: "a", at: 0 }] };
+  assert.deepEqual(sceneProblems({ ...ok, screens: [{ id: "orders", route: "/orders", clip: 4, steps: [{ click: "text=New order" }] }] }), []);
+  assert.match(sceneProblems({ ...ok, screens: [{ id: "orders", route: "orders" }] }).join(" "), /route must start with \//);
+  assert.match(sceneProblems({ ...ok, screens: [{ id: "a", route: "/" }, { id: "a", route: "/x" }] }).join(" "), /screen id "a" is used twice/);
+  assert.match(sceneProblems({ ...ok, screens: [{ id: "a", route: "/", clip: 60 }] }).join(" "), /clip/);
+});
+
 test("sceneProblems accepts the example and names each defect", async () => {
   await page.goto(`${pathToFileURL(EXAMPLE).href}?record`);
   const declared = await page.evaluateHandle(
