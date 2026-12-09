@@ -50,7 +50,7 @@ export function gpuArgs(platform: NodeJS.Platform, allowSoftware: boolean): Arra
 
 /** Whether a WebGL renderer name is a software renderer. */
 export function isSoftwareRenderer(name: string): boolean {
-  return /swiftshader|llvmpipe|softpipe|software|basic render|^none$/i.test(name);
+  return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
 }
 
 /** The instants (ms) a scene is drawn at: every frame, and its last instant. */
@@ -251,6 +251,11 @@ export async function openFrameScene(
     await page.addStyleTag({ content: brandStyle(project.brand, project.dir) });
     const renderer = await webglRenderer(page);
     console.log(`WebGL: ${renderer}`);
+    if (/^none$/i.test(renderer)) {
+      throw new Error(
+        "WebGL 2 is not available in this Chrome, so a 3D scene cannot be drawn. Check that Chrome runs with GPU access (or SwiftShader with --allow-software).",
+      );
+    }
     if (isSoftwareRenderer(renderer) && !opts.allowSoftware) {
       throw new Error(
         `WebGL runs in software here (${renderer}). Use a computer with a GPU, or pass --allow-software (REC_ALLOW_SOFTWARE=1) to render anyway, slowly.`,

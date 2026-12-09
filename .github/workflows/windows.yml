@@ -1,6 +1,6 @@
 name: Windows
 
-# Runcast on Windows: setup, test and rehearsal must pass. Video recording on
+# Runcast on Windows: setup, test, rehearsal and the 3D scene check must pass. Video recording on
 # the runner is a smoke test only (no real screen or GPU), so a failed video
 # doesn't fail the job; its frames and logs are uploaded for review.
 on:
@@ -59,6 +59,8 @@ jobs:
           node tests/recording/.kit/cli.ts rehearsal
 
       - name: 3D scene check
+        env:
+          REC_FRAME_SS: "1"
         run: |
           cd "$APP"
           mkdir -p tests/recording/scenes
