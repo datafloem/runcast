@@ -134,6 +134,16 @@ switch (command) {
 
 function setup(): void {
   if (args["no-app"] && args["base-url"]) fail("--no-app and --base-url do not go together.");
+  // setup keeps a project's own files: --no-app over an app project would
+  // leave it an app project with a film added. Refused, before anything is written.
+  const config = path.join(projectDir, "recording.config.ts");
+  if (args["no-app"] && !args.force && existsSync(config) && hasBaseURL(readFileSync(config, "utf-8"))) {
+    fail(
+      `${rel(config)} has the app's baseURL, and setup keeps a project's own files: --no-app would leave it an app project. ` +
+        "To make it a film project with no app, run setup --no-app --force (it writes the no-app files over the project's); " +
+        "to keep the app project, run setup without --no-app, or set up the film in another --dir.",
+    );
+  }
   const runtime = ensureRuntime();
   scaffold(runtime);
   link(runtime);
@@ -237,6 +247,21 @@ function scaffold(runtime: string): void {
     writeFileSync(target, text);
     console.log(`  created  ${rel(target)}`);
   }
+  // --force over an app project: its sign-in files stay (setup deletes
+  // nothing), and its login scenario no longer finds its step.
+  const left = args["no-app"]
+    ? [...appOnly]
+        .map((name) => path.join(projectDir, ...name.replace(/\.tmpl$/, "").split("/")))
+        .filter((file) => existsSync(file))
+    : [];
+  if (left.length > 0) {
+    console.log(`  note     a project with no app has no sign-in: delete ${left.map(rel).join(", ")}`);
+  }
+}
+
+/** Whether a recording.config.ts sets a baseURL (outside line comments): an app project. */
+function hasBaseURL(text: string): boolean {
+  return text.split("\n").some((line) => !line.trimStart().startsWith("//") && /\bbaseURL\s*:/.test(line));
 }
 
 /** Points <recording folder>/.kit at the runtime and keeps it out of git. */

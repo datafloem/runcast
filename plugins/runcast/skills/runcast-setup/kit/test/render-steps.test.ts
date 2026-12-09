@@ -73,6 +73,18 @@ test("--steps starting on a cube step draws the page on the cube", async () => {
   assert.ok(r > 180 && g < 80 && b < 80, `centre ${r},${g},${b}`);
 });
 
+test("an app capture is framed: the frame's corner shows the background", async () => {
+  const dir = makeCapture("framed", ["lime", "lime"], [{ id: "a", seconds: 0, startMs: 0, title: "A" }]);
+  const video = await render(dir, { draft: true });
+  const px = execFileSync("ffmpeg", [
+    "-v", "error", "-ss", "1", "-i", video, "-frames:v", "1",
+    "-vf", "crop=2:2:4:4", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+  ]);
+  assert.ok(px[1]! < 120, `corner ${px[0]},${px[1]},${px[2]}`);
+  const [r, g, b] = centre(video, 1);
+  assert.ok(g > 180 && r < 80 && b < 80, `centre ${r},${g},${b}`);
+});
+
 test("REC_NARRATION=0 leaves the card's voice out too", async () => {
   const audio = path.join(project, "narration", "cards", "intro.wav");
   mkdirSync(path.dirname(audio), { recursive: true });

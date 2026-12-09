@@ -1,6 +1,7 @@
-// Turns a video-mode capture (screen recording + events.json) into an MP4: framed,
-// with a camera that zooms to the action, a drawn cursor with click ripples,
-// and the scenario's voice-over clips placed at their steps.
+// Turns a video-mode capture (screen recording + events.json) into an MP4:
+// framed (full-bleed for a project with no app), with a camera that zooms to
+// the action, a drawn cursor with click ripples, and the scenario's
+// voice-over clips placed at their steps.
 //
 //   node <recording folder>/.kit/cli.ts render [<scenario or capture folder>] [--check | --draft] [--steps <a>-<b>]
 //
@@ -246,7 +247,11 @@ interface Prepared {
 /** Reads a capture folder and builds its time map, camera and drawing. */
 async function prepare(
   captureDir: string,
-  /** bare: the page alone, filling the frame (no background, no rounded frame). */
+  /**
+   * bare: the page alone, filling the frame (no background, no rounded
+   * frame). Default: bare for a project with no app (no baseURL: a film of
+   * scenes and cards), framed otherwise.
+   */
   options: { bare?: boolean } = {},
 ): Promise<Prepared> {
   const loaded = JSON.parse(
@@ -307,11 +312,14 @@ async function prepare(
   const format = resolveFormat(stepsData?.format);
   const { viewport, scale } = capture;
   const framed = layoutFor(format, viewport);
-  const layout: Layout = options.bare
+  // Bare, the content is the whole frame; the camera's base view takes the
+  // frame's shape, so a page of another shape is not stretched.
+  const layout: Layout = (options.bare ?? !project.baseURL)
     ? {
         ...framed,
         content: { x: 0, y: 0, w: framed.width, h: framed.height },
         radius: 0,
+        view: baseView(viewport, framed.width / framed.height),
       }
     : framed;
   const { width: OUT_WIDTH, height: OUT_HEIGHT } = layout;
@@ -1023,7 +1031,8 @@ async function prepare(
 }
 
 /**
- * Renders one capture folder; returns the MP4 path. `draft`: half size,
+ * Renders one capture folder; returns the MP4 path. `bare`: the page fills
+ * the frame (default: when the project has no app). `draft`: half size,
  * quick encode, to videos/<name>.draft.mp4. `steps` [a, b] (1-based, recorded
  * steps): only from step a's start to step b's end, no cards, to
  * videos/<name>.steps-a-b.mp4 (or the draft file).

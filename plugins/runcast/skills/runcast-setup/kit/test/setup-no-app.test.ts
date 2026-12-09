@@ -2,7 +2,7 @@
 // app. Slow: setup builds a runtime in a temporary REC_KIT_HOME (one npm ci).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -53,6 +53,36 @@ test("the no-app files name the product and keep account lines out", () => {
 test("the starter film passes its test run", () => {
   const result = spawnSync(process.execPath, [path.join(dir, ".kit", "cli.ts"), "test"], { cwd: root, encoding: "utf-8" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test("setup --no-app over an app project is refused without --force, and replaces it with --force", () => {
+  const other = mkdtempSync(path.join(tmpdir(), "runcast-no-app-over-"));
+  const folder = path.join(other, "tests", "recording");
+  try {
+    mkdirSync(path.join(folder, "scenarios"), { recursive: true });
+    writeFileSync(
+      path.join(folder, "recording.config.ts"),
+      `export default { dir: import.meta.dirname, name: "Orders", baseURL: "http://localhost:3000" };\n`,
+    );
+    writeFileSync(path.join(folder, "scenarios", "login.spec.ts"), "// the app's login scenario\n");
+    const refused = spawnSync(process.execPath, [CLI, "setup", "--no-app"], { cwd: other, encoding: "utf-8", env: env() });
+    assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+    assert.match(refused.stderr, /recording\.config\.ts has the app's baseURL/);
+    assert.match(refused.stderr, /setup --no-app --force/);
+    assert.ok(!existsSync(path.join(folder, "scenes")));
+
+    const forced = spawnSync(process.execPath, [CLI, "setup", "--no-app", "--force"], {
+      cwd: other,
+      encoding: "utf-8",
+      env: env(),
+    });
+    assert.equal(forced.status, 0, forced.stdout + forced.stderr);
+    assert.doesNotMatch(readFileSync(path.join(folder, "recording.config.ts"), "utf-8"), /baseURL/);
+    assert.ok(existsSync(path.join(folder, "scenes", "opening", "scene.ts")));
+    assert.match(forced.stdout, /has no sign-in: delete tests\/recording\/scenarios\/login\.spec\.ts/);
+  } finally {
+    rmSync(other, { recursive: true, force: true });
+  }
 });
 
 test("--no-app and --base-url do not go together", () => {
