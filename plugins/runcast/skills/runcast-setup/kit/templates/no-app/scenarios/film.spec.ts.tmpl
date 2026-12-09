@@ -1,0 +1,17 @@
+import { scenario, test } from "../kit.ts";
+import * as steps from "../steps/index.ts";
+
+/**
+ * The starter film: a title card, the opening scene with its headline, a
+ * closing card. The smallest scenario: a check that the setup works. Plan the
+ * real film with the runcast-plan skill and design its scenes with
+ * runcast-scene.
+ */
+test(
+  "film",
+  scenario({
+    intro: { title: "{{APP_NAME}}" },
+    outro: { title: "{{APP_NAME}}", subtitle: "Thanks for watching" },
+    steps: [steps.scene({ name: "opening", headlines: true })],
+  }),
+);

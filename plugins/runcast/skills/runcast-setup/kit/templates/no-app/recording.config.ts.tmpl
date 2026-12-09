@@ -1,0 +1,18 @@
+// {{APP_NAME}} for Runcast: a film of scenes and title cards, and how the
+// video looks. There is no web app to record: no address to open, no sign-in.
+import { defineProject, loadProjectEnv } from "{{KIT}}/core/project.ts";
+
+// Settings and secrets from .env.local; first, so everything below and in the
+// kit sees them.
+loadProjectEnv(import.meta.dirname);
+
+export default defineProject({
+  dir: import.meta.dirname,
+  name: "{{APP_NAME}}",
+  // No app: scenarios show scene() steps and title cards only. If the product
+  // gets a web app, add its address here and set the project up again.
+  brand: {
+    color: "#f97316",
+    // logo: "./logo.svg", // relative to this folder; shown on title cards
+  },
+});

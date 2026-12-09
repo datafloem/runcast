@@ -1,11 +1,13 @@
 // Runcast's command line. One entry point for every AI tool (Claude
 // Code, Codex and Antigravity plugins, or a copied folder) and for people:
 //
-//   node <kit>/cli.ts setup [--dir tests/recording] [--name "My App"] [--base-url URL] [--skills a,b]
+//   node <kit>/cli.ts setup [--dir tests/recording] [--name "My App"] [--base-url URL | --no-app] [--skills a,b]
 //   node <recording folder>/.kit/cli.ts <command> [args]
 //
 // Commands (after setup, run them through the project's .kit link):
-//   setup                    prepare the runtime, create the recording folder, link .kit
+//   setup                    prepare the runtime, create the recording folder, link .kit;
+//                            --no-app: a film of scenes and cards (a product with no
+//                            web app to record: no baseURL, no login)
 //   doctor                   what is installed, what is missing
 //   test [args]              headless end-to-end run (Playwright args, e.g. a scenario name)
 //   rehearsal [args]         the video's pace, headless, not recorded (measures step lengths)
@@ -131,6 +133,7 @@ switch (command) {
 // --- setup ---------------------------------------------------------------------
 
 function setup(): void {
+  if (args["no-app"] && args["base-url"]) fail("--no-app and --base-url do not go together.");
   const runtime = ensureRuntime();
   scaffold(runtime);
   link(runtime);
@@ -195,9 +198,26 @@ function ensureRuntime(): string {
   return runtime;
 }
 
-/** Creates the recording folder from the templates; existing files are kept. */
+/**
+ * Creates the recording folder from the templates; existing files are kept
+ * (--force overwrites them). With --no-app, templates/no-app/ replaces the
+ * project templates it shares a name with and adds the rest (the starter
+ * film and its opening scene), and the sign-in files are left out.
+ */
 function scaffold(runtime: string): void {
-  const templates = path.join(runtime, "templates", "project");
+  const project = path.join(runtime, "templates", "project");
+  const noApp = path.join(runtime, "templates", "no-app");
+  // A project with no app has no sign-in: these are left out.
+  const appOnly = new Set(["helpers/auth.ts.tmpl", "steps/auth.ts.tmpl", "scenarios/login.spec.ts.tmpl"]);
+  // Each file to write (its path in the recording folder, with .tmpl) and its template.
+  const files = new Map<string, string>();
+  for (const file of walk(project)) {
+    const name = path.relative(project, file).split(path.sep).join("/");
+    if (!(args["no-app"] && appOnly.has(name))) files.set(name, file);
+  }
+  if (args["no-app"]) {
+    for (const file of walk(noApp)) files.set(path.relative(noApp, file).split(path.sep).join("/"), file);
+  }
   const root = process.cwd();
   const values: Record<string, string> = {
     APP_NAME: args.name ?? packageName(root) ?? path.basename(root),
@@ -206,11 +226,8 @@ function scaffold(runtime: string): void {
     DIR: rel(projectDir),
   };
   console.log(`Recording folder: ${rel(projectDir)}`);
-  for (const file of walk(templates)) {
-    const target = path.join(
-      projectDir,
-      path.relative(templates, file).replace(/\.tmpl$/, ""),
-    );
+  for (const [name, file] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const target = path.join(projectDir, ...name.replace(/\.tmpl$/, "").split("/"));
     if (existsSync(target) && !args.force) continue;
     mkdirSync(path.dirname(target), { recursive: true });
     const text = readFileSync(file, "utf-8").replace(
@@ -552,7 +569,8 @@ function parseArgs(list: Array<string>): {
   options: Record<string, string | undefined>;
   rest: Array<string>;
 } {
-  const known = new Set(["dir", "name", "base-url", "skills", "force"]);
+  const known = new Set(["dir", "name", "base-url", "skills", "force", "no-app"]);
+  const flags = new Set(["force", "no-app"]);
   const options: Record<string, string | undefined> = {};
   const rest: Array<string> = [];
   for (let i = 0; i < list.length; i++) {
@@ -565,7 +583,7 @@ function parseArgs(list: Array<string>): {
     }
     const inline = match.at(2);
     if (inline !== undefined) options[key] = inline;
-    else if (key === "force") options[key] = "true";
+    else if (flags.has(key)) options[key] = "true";
     else options[key] = list[++i];
   }
   return { options, rest };

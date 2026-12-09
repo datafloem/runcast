@@ -1,0 +1,51 @@
+# AGENTS.md — {{APP_NAME}} films
+
+This folder holds {{APP_NAME}}'s films: scenarios of animated scenes and title
+cards, recorded into videos with Runcast. There is no web app to record
+(`recording.config.ts` has no app address). For AI assistants that write or
+fix films here.
+
+Read before working:
+
+1. [`PROJECT.md`](PROJECT.md): the product, its brand, its words, its
+   audience, the claims that are true today, and the catalogs of scenes and
+   steps.
+2. The kit's skills: from the Runcast plugin (Claude Code, Codex, Antigravity),
+   and also in `.kit/skills/` (the runtime link, present after setup):
+   - [`runcast-setup`](.kit/skills/runcast-setup/SKILL.md): onboarding a
+     project; keeping `PROJECT.md` up to date.
+   - [`runcast-plan`](.kit/skills/runcast-plan/SKILL.md): plan a new film
+     with the user, question by question, into `scenarios/<name>.md`.
+   - [`runcast-scenario`](.kit/skills/runcast-scenario/SKILL.md): turn the
+     text into `scenarios/<name>.spec.ts`.
+   - [`runcast-scene`](.kit/skills/runcast-scene/SKILL.md): design an
+     animated scene (`scenes/<name>/`), previewed and approved before it is
+     used.
+   - [`runcast-publish`](.kit/skills/runcast-publish/SKILL.md): upload a
+     rendered video to YouTube.
+3. The kit's guide: [`.kit/README.md`](.kit/README.md).
+
+Commands: `node {{DIR}}/.kit/cli.ts <command>` from the repository root
+(`setup`, `doctor`, `test`, `rehearsal`, `video`, `render`, `scene`,
+`narration`, `youtube`). If `.kit` is missing, run the plugin's `setup` again (see the
+runcast-setup skill).
+
+Most important rules:
+
+- A film is a scenario (`scenarios/*.spec.ts`) of `scene()` and `hold()`
+  steps between its `intro` and `outro` cards. There is no app: no `open()`,
+  no sign-in, no `explore`.
+- Scenes, headlines, cards and the voice-over use the product's words and
+  only the claims listed in `PROJECT.md` > "Claims true today".
+- Scenes keep the scene contract: local files only, deterministic, the brand
+  from `--runcast-brand` / `--runcast-logo`, every beat ending on a settled
+  frame. A 3D scene passes `scene check` before it is used.
+- Project code imports the kit (and Playwright types) only through `kit.ts`;
+  scenes import the 3D runtime from `../../.kit/core/scene3d/index.ts`.
+- A new film is first written as text with the user (`scenarios/<name>.md`)
+  and only then as a test; both stay in sync.
+- Values come from `.env.local` and are listed in `.env.example`. Keys never
+  reach code, logs or chats.
+- Every scenario passes in all modes (`test`, `rehearsal`, `video`).
+- The kit is shared and app-agnostic: never edit files under `.kit`; changes
+  belong in the Runcast repository.

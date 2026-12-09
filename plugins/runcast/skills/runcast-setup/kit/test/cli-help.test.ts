@@ -22,6 +22,14 @@ test("help names the 3D scene commands", () => {
   assert.match(out, /--allow-software/);
 });
 
+test("help names setup --no-app", () => {
+  const out = execFileSync(process.execPath, [path.join(import.meta.dirname, "..", "cli.ts"), "help"], {
+    encoding: "utf-8",
+  });
+  assert.match(out, /setup \[--dir tests\/recording\] \[--name "My App"\] \[--base-url URL \| --no-app\]/);
+  assert.match(out, /--no-app: a film of scenes and cards/);
+});
+
 test("scene check, still and screens refuse a 2D scene", async () => {
   const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");

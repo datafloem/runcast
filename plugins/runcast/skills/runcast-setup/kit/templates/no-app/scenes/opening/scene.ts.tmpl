@@ -1,0 +1,63 @@
+// The opening: blocks in the brand colour rise out of a dark floor, one after
+// another, and settle into a calm hold under the product's name. A starter
+// scene built in code alone (no model files): change it, or design a new one
+// with the runcast-scene skill. Two beats, each ending on a camera hold:
+//   rise (0 to 3 s), hold (3 to 5 s).
+// Every frame is a function of its time: build() makes the set once,
+// update(t) places what moves. The brand colour comes from --runcast-brand.
+import { THREE, block, daylight, defineScene3d, floor, span } from "../../.kit/core/scene3d/index.ts";
+
+const BACKGROUND = "#14171c";
+const COLUMNS = 7;
+const ROWS = 3;
+const GAP = 0.62;
+
+// Made in build(), placed in update(t): each block, its height and when it rises.
+const blocks: Array<{ mesh: THREE.Mesh; height: number; from: number; to: number }> = [];
+
+defineScene3d({
+  duration: 5000,
+  beats: [
+    { id: "rise", at: 0 },
+    { id: "hold", at: 3000 },
+  ],
+  camera: [
+    { t: 0, pos: [0, 4.2, 8.6], look: [0, 0.2, 0], fov: 34, hold: true },
+    { t: 3000, pos: [1.3, 3.2, 7.6], look: [0, 0.15, 0], fov: 34, hold: true },
+    { t: 5000, pos: [1.6, 3.0, 7.2], look: [0, 0.15, 0], fov: 34, hold: true },
+  ],
+  background: BACKGROUND,
+  build({ scene, brand, rng }) {
+    daylight(scene, { sun: [-4, 9, 6] });
+    scene.fog = new THREE.Fog(BACKGROUND, 8, 20);
+    scene.add(floor({ size: 40, color: "#2a2e35" }));
+
+    // A small skyline: taller in the middle and at the back, heights seeded,
+    // shades of the brand colour. The blocks rise from the front-left corner.
+    const random = rng(7);
+    const light = brand.color.clone().lerp(new THREE.Color("#ffffff"), 0.25);
+    const dark = brand.color.clone().lerp(new THREE.Color(BACKGROUND), 0.35);
+    for (let row = 0; row < ROWS; row++) {
+      for (let column = 0; column < COLUMNS; column++) {
+        const centre = 1 - Math.abs(column - (COLUMNS - 1) / 2) / COLUMNS;
+        const height = 0.25 + centre * 0.6 + row * 0.2 + random() * 0.25;
+        const shade = [brand.color, light, dark][Math.floor(random() * 3)]!;
+        const mesh = block({ size: [0.5, height, 0.5], color: shade });
+        mesh.position.set((column - (COLUMNS - 1) / 2) * GAP, 0, (1 - row) * GAP);
+        scene.add(mesh);
+        const from = 250 + (column + row * 2) * 140;
+        blocks.push({ mesh, height, from, to: from + 900 });
+      }
+    }
+  },
+  update(t) {
+    // Each block comes up through the floor and stops; by 2.8 s all stand still.
+    for (const { mesh, height, from, to } of blocks) {
+      mesh.position.y = height / 2 - (1 - span(t, from, to)) * (height + 0.05);
+    }
+  },
+  headlines: [
+    // Stays whole through the hold: a longer voice line can hold that frame.
+    { from: 1800, to: 5300, title: "{{APP_NAME}}" },
+  ],
+});
