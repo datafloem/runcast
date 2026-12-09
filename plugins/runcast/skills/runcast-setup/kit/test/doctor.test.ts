@@ -29,6 +29,10 @@ test("doctor names the old screen page size and stale skill names", () => {
     assert.match(out, /REC_PAGE_WIDTH=1800/);
     assert.match(out, /REC_SCALE=2/);
     assert.match(out, /AGENTS\.md.*recording-/);
+    // Blender and WebGL are informational: never a ✗.
+    assert.match(out, /^– Blender(: .+ \(scene assets\)| not found \(only needed for baked 3D sets\))/m);
+    assert.match(out, /^– WebGL not checked/m, "no runtime linked: the probe does not run");
+    assert.doesNotMatch(out, /^✗ (Blender|WebGL)/m);
   } finally {
     rmSync(project, { recursive: true, force: true });
   }

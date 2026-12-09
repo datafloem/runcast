@@ -23,7 +23,10 @@ It is app-agnostic. An app adds a **recording folder** (default
 | `cli.ts`                            | The one command line: `setup`, `doctor`, `test`, `rehearsal`, `video`, `render`, `scene`, `explore`, `session`, `narration`, `youtube` |
 | `core/`                             | The engine: `rec` (cursor, capture, modes), `scenario()`, project and Playwright config                 |
 | `scripts/video/`                    | Recording run (`run.ts`), renderer (`render.ts`), camera (`timeline.ts`)                                |
-| `scripts/scene.ts`                  | A scene alone: `scene preview` (draft + beats sheet), `scene render` (MP4, GIF), and for 3D scenes `scene check`, `scene still` and `scene screens` |
+| `scripts/scene.ts`                  | A scene alone: `scene preview` (draft + beats sheet), `scene render` (MP4, GIF), and for 3D scenes `scene check`, `scene still`, `scene screens` and `scene assets` |
+| `scripts/scene-assets.ts`           | `scene assets`: finds your Blender and runs `blender/run.py` headless to build and bake a set into `assets/` |
+| `blender/`                          | Python helpers for 3D sets built in Blender (`build.py` uses them), and `run.py`, which `scene assets` runs |
+| `scripts/gpu.ts`                    | The WebGL renderer of headless Chrome, for `doctor`                                                     |
 | `core/scene3d/`                     | The browser runtime of 3D scenes (three.js, camera, look, effects); see 3D scenes                       |
 | `examples/scene-3d/`                | A complete 3D scene built in code, `order-journey`, to copy into a project's `scenes/`                  |
 | `scripts/explore/`                  | `explore`: read-only snapshots of the app's pages, the structure baseline and `--diff`                  |
@@ -40,6 +43,9 @@ It is app-agnostic. An app adds a **recording folder** (default
 - Node 22.18+ (runs TypeScript directly) and Google Chrome (or Playwright's
   Chromium with `REC_CHANNEL=chromium`). Playwright, canvas, three.js and
   esbuild come with the kit's runtime; the project installs nothing.
+- Optional, only for `scene assets` (3D sets built and baked in Blender):
+  Blender 4.2 or later, found through `BLENDER` (`.env.local`), `PATH` or
+  where it installs. Runcast never downloads it.
 - Video mode and the narration tools: `ffmpeg` (`brew install ffmpeg`,
   `apt install ffmpeg`, `winget install Gyan.FFmpeg`). Video records a
   headless Chrome tab (`REC_CAPTURE=tab`, the default): no permission, no

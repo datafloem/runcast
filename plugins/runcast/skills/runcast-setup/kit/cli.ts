@@ -18,7 +18,9 @@
 //                            scene still --at <ms> (one frame as a PNG); 3D options:
 //                            --headlines, --allow-software (WebGL in software, slow);
 //                            scene screens [--only a,b] opens the app and saves the
-//                            screens a 3D scene lists into scenes/<name>/screens/
+//                            screens a 3D scene lists into scenes/<name>/screens/;
+//                            scene assets <name> [--world] [--no-bake] builds a 3D set
+//                            in your installed Blender (headless) into assets/
 //   explore [paths]          look at the app's pages (read-only) and write .explore/
 //                            (--crawl[=depth], --mobile, --headed, --diff, --accept)
 //   session                  save the sign-in session (runs the login scenario);
@@ -53,6 +55,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { pruneRuntimes, registerLink } from "./core/runtimes.ts";
+import { findBlender } from "./scripts/scene-assets.ts";
 
 // The kit lives inside the runcast-setup skill (skills/runcast-setup/kit/),
 // so tools that install only a plugin's skills (Antigravity) still ship it.
@@ -330,9 +333,10 @@ function doctor(): void {
     );
   }
   const channel = process.env.REC_CHANNEL ?? "chrome";
+  const chrome = channel !== "chrome" || chromeInstalled();
   if (channel === "chrome") {
     check(
-      chromeInstalled(),
+      chrome,
       "Google Chrome",
       "install Chrome, or set REC_CHANNEL=chromium and run: node .kit/node_modules/@playwright/test/cli.js install chromium",
     );
@@ -342,6 +346,8 @@ function doctor(): void {
     ".env.local (account, keys)",
     `copy ${rel(path.join(projectDir, ".env.example"))} to .env.local`,
   );
+  webgl(runtime !== null && chrome ? runtime : null);
+  blender();
   if (capture === "screen" && process.platform === "darwin") {
     console.log(
       "  macOS screen recording needs Screen Recording permission for the app that runs the command (asked on first recording).",
@@ -352,6 +358,39 @@ function doctor(): void {
       "  Windows video records the screen of a signed-in desktop session: keep it unlocked and Chrome on the main screen.",
     );
   }
+}
+
+/**
+ * The WebGL renderer 3D scenes get (scripts/gpu.ts, about 2 s: it starts
+ * headless Chrome), from the runtime when it is linked and Chrome is
+ * installed. Informational: never a ✗.
+ */
+function webgl(runtime: string | null): void {
+  if (!runtime) {
+    console.log("– WebGL not checked (needs the runtime linked and Chrome)");
+    return;
+  }
+  const result = spawnSync(process.execPath, [path.join(runtime, "scripts", "gpu.ts")], {
+    encoding: "utf-8",
+    timeout: 60_000,
+  });
+  const renderer = result.stdout?.trim().split("\n").at(-1) ?? "";
+  if (result.status === 0 && renderer) console.log(`✓ WebGL: ${renderer}`);
+  else if (result.status === 2 && renderer === "none")
+    console.log("– WebGL 2 is not available in headless Chrome here: 3D scenes need a GPU, or --allow-software");
+  else if (result.status === 2) console.log(`– WebGL runs in software (${renderer}): 3D scenes need --allow-software here`);
+  else console.log("– WebGL not checked: headless Chrome did not start");
+}
+
+/** Blender, for `scene assets` only (BLENDER from the environment or .env.local). Informational. */
+function blender(): void {
+  const setting = projectSetting("BLENDER");
+  const found = findBlender(setting ? { ...process.env, BLENDER: setting } : process.env);
+  if (found) console.log(`– Blender: ${found} (scene assets)`);
+  else
+    console.log(
+      `– Blender not found (only needed for baked 3D sets)${setting ? `: BLENDER=${setting} does not run it` : ""}`,
+    );
 }
 
 /**

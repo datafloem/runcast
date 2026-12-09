@@ -60,7 +60,7 @@ def main():
     if a.layout:
         if not os.path.isfile(a.layout):
             fail(f"Missing file: {os.path.abspath(a.layout)}")
-        with open(a.layout) as f:
+        with open(a.layout, encoding="utf-8") as f:
             layout = json.load(f)
 
     import bpy
@@ -100,7 +100,13 @@ def main():
         bake.bake(statics, out, samples=a.samples)
     if a.preview:
         bake.preview(a.preview)
-    glb = export.export_glb(os.path.join(out, "set.glb"))
+    glb = os.path.join(out, "set.glb")
+    if os.path.exists(glb):
+        os.remove(glb)  # an old set.glb must not pass for this build's
+    export.export_glb(glb)
+    # The glTF exporter can return CANCELLED without raising.
+    if not os.path.isfile(glb) or os.path.getsize(glb) == 0:
+        fail(f"Blender's glTF export did not write {glb} (the exporter stopped without raising an error).")
     print("BUILD OK", glb, flush=True)
 
 

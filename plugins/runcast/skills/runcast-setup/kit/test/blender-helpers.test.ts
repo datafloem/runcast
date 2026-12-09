@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { findBlender } from "../scripts/scene-assets.ts";
 
 const KIT = path.resolve(import.meta.dirname, "..");
 const FILES = ["common.py", "bake.py", "export.py", "run.py"];
@@ -16,8 +17,7 @@ const runs = (command: string, args: Array<string>) => {
   return result.status === 0;
 };
 const python = ["python3", "python"].find((name) => runs(name, ["--version"])) ?? null;
-// Task 3.3: replace with findBlender.
-const blender = [process.env.BLENDER, "blender"].find((name) => name && runs(name, ["--version"])) ?? null;
+const blender = findBlender();
 
 let dir: string;
 before(() => {

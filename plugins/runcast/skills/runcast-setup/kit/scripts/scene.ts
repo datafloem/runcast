@@ -7,6 +7,7 @@
 //   node <recording folder>/.kit/cli.ts scene check <name>            3D: one frame drawn alike three times, time per frame
 //   node <recording folder>/.kit/cli.ts scene still <name> --at <ms>  3D: one full-quality frame as a PNG
 //   node <recording folder>/.kit/cli.ts scene screens <name> [--only a,b]  3D: capture the app screens it lists
+//   node <recording folder>/.kit/cli.ts scene assets <name> [--world] [--no-bake]  3D: build the set in Blender
 //
 // --bare: the scene alone, filling the frame (for articles and websites),
 // without the video's background and rounded frame. --headlines: the 3D
@@ -16,6 +17,10 @@
 // screens opens the running app (signed in from the saved session) and saves
 // the screens the scene's contract lists into scenes/<name>/screens/; only
 // this command does, so a scene does not change when the app does.
+//
+// assets runs the Blender you installed, headless, on scenes/<name>/set/ (or
+// worlds/<name>/set/, --world when both exist) and writes its assets/
+// (scene-assets.ts); --no-bake skips the bake (fast, the light is not final).
 //
 // The scene is <recording folder>/scenes/<name>/index.html. Its recording
 // goes to .captures/scene-<name>/ with each beat as a step, so the renderer's
@@ -48,7 +53,7 @@ const KIT_CMD = kitCommand(project.dir);
 const [command, name, ...flags] = process.argv.slice(2);
 const at = atFlag(flags);
 const only = onlyFlag(flags);
-if (!["preview", "render", "check", "still", "screens"].includes(command ?? "") || !name || (command === "still" && at === undefined)) {
+if (!["preview", "render", "check", "still", "screens", "assets"].includes(command ?? "") || !name || (command === "still" && at === undefined)) {
   console.error(
     [
       `Usage: ${KIT_CMD} scene preview <name> [--headlines] [--allow-software]`,
@@ -56,9 +61,22 @@ if (!["preview", "render", "check", "still", "screens"].includes(command ?? "") 
       `       ${KIT_CMD} scene check <name> [--allow-software]`,
       `       ${KIT_CMD} scene still <name> --at <ms> [--headlines] [--allow-software]`,
       `       ${KIT_CMD} scene screens <name> [--only a,b]`,
+      `       ${KIT_CMD} scene assets <name> [--world] [--no-bake]`,
     ].join("\n"),
   );
   process.exit(1);
+}
+// A set needs no scene page (a world has none): built before the scene checks.
+if (command === "assets") {
+  try {
+    const { sceneAssets } = await import("./scene-assets.ts");
+    const assets = await sceneAssets(project, name, { bake: !flags.includes("--no-bake"), world: flags.includes("--world") });
+    console.log(`Assets: ${path.relative(process.cwd(), assets)}`);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  }
+  process.exit();
 }
 // The flag wins over .env.local: frame-capture.ts reads it when a capture starts.
 if (flags.includes("--allow-software")) process.env.REC_ALLOW_SOFTWARE = "1";
