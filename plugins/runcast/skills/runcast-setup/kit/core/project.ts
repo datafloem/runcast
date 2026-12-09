@@ -5,6 +5,8 @@
 //   loadProjectEnv(import.meta.dirname);
 //   export default defineProject({ dir: import.meta.dirname, name: "My app", baseURL: "..." });
 //
+// A project with no app (a film of scenes and cards only) leaves out baseURL.
+//
 // Kept free of other kit imports: the scripts load it with plain Node.
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
@@ -15,8 +17,11 @@ export interface ProjectConfig {
   dir: string;
   /** The app's name, for logs. */
   name: string;
-  /** Where the app runs, e.g. http://localhost:5173. */
-  baseURL: string;
+  /**
+   * Where the app runs, e.g. http://localhost:5173. None: the project has no
+   * app, and its scenarios use scene() steps and cards only.
+   */
+  baseURL?: string;
   /** Browser locale. Scenarios find controls by their labels in it. Default "en-US". */
   locale?: string;
   /** The browser's prefers-color-scheme. */
@@ -34,6 +39,10 @@ export interface ProjectConfig {
     logo?: string;
   };
 }
+
+/** Why an app-only command or step cannot run here; callers add what to do instead. */
+export const NO_APP_MESSAGE =
+  "This project has no app (recording.config.ts has no baseURL): scenarios here use scene() steps and cards only.";
 
 export function defineProject(config: ProjectConfig): ProjectConfig {
   return config;

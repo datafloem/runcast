@@ -8,7 +8,7 @@
 // the CLI does that through Playwright.)
 import type { Page } from "@playwright/test";
 import path from "node:path";
-import { loadProject, type ProjectConfig } from "../core/project.ts";
+import { loadProject, NO_APP_MESSAGE, type ProjectConfig } from "../core/project.ts";
 import {
   captureSession,
   clearSession,
@@ -22,6 +22,9 @@ import { openBrowser } from "./explore/run.ts";
 
 const CAPTURE_EVERY_MS = 2000;
 
+/** What a project with no app does instead of saving a session. */
+const NOTHING_TO_SIGN_IN_TO = "There is nothing to sign in to: run the scenarios without a session.";
+
 /**
  * Opens the app for a person to sign in. Takes the state every two seconds
  * and on every page change while the page is past the sign-in page; when the
@@ -33,6 +36,8 @@ export async function manualSession(
   project: ProjectConfig,
   launch: { headless?: boolean; stop?: Promise<void>; drive?: (page: Page) => Promise<void> } = {},
 ): Promise<boolean> {
+  const baseURL = project.baseURL;
+  if (!baseURL) throw new Error(`${NO_APP_MESSAGE} ${NOTHING_TO_SIGN_IN_TO}`);
   const { browser, page } = await openBrowser(project, { headless: launch.headless ?? false });
   const context = page.context();
   let signIn: SignIn | null = null;
@@ -42,7 +47,7 @@ export async function manualSession(
   const take = () => {
     busy = busy.then(async () => {
       if (page.isClosed()) return;
-      if (await looksLikeSignIn(page, project.baseURL)) {
+      if (await looksLikeSignIn(page, baseURL)) {
         signIn ??= signInFromUrl(page.url());
         return;
       }
@@ -60,7 +65,7 @@ export async function manualSession(
   });
 
   try {
-    await page.goto(project.baseURL);
+    await page.goto(baseURL);
     await take();
     const ended = launch.drive
       ? launch.drive(page)
@@ -93,6 +98,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   if (args.includes("--clear")) {
     console.log(clearSession(project.dir) ? "Session removed." : "No saved session.");
   } else if (args.includes("--manual")) {
+    if (!project.baseURL) {
+      console.error(`${NO_APP_MESSAGE} ${NOTHING_TO_SIGN_IN_TO}`);
+      process.exit(1);
+    }
     console.log("A Chrome window opens at the app: sign in, then close the window.");
     const ok = await manualSession(project);
     console.log(

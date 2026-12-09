@@ -7,7 +7,7 @@
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { kitCommand, loadProject, type ProjectConfig } from "../../core/project.ts";
+import { kitCommand, loadProject, NO_APP_MESSAGE, type ProjectConfig } from "../../core/project.ts";
 import {
   noSessionMessage,
   readSession,
@@ -140,6 +140,9 @@ export async function openBrowser(
   launch: { headless?: boolean } = {},
   session: SessionFile | null = null,
 ): Promise<{ browser: Browser; page: Page }> {
+  // explore and session say what to do instead before they get here.
+  const baseURL = project.baseURL;
+  if (!baseURL) throw new Error(NO_APP_MESSAGE);
   // After the project's .env.local is loaded (loadProject), like core/playwright.ts.
   const { pageSize } = await import("../../core/mode.ts");
   const channel = process.env.REC_CHANNEL ?? "chrome";
@@ -147,15 +150,15 @@ export async function openBrowser(
     channel: channel === "chromium" ? undefined : channel,
     headless: launch.headless ?? true,
   });
-  const origin = new URL(project.baseURL).origin;
+  const origin = new URL(baseURL).origin;
   const seed = project.localStorage ?? {};
   const context = await browser.newContext({
-    baseURL: project.baseURL,
+    baseURL,
     locale: project.locale ?? "en-US",
     colorScheme: project.colorScheme,
     viewport: launch.headless === false ? null : pageSize,
     storageState: session
-      ? storageStateFor(session, project.baseURL, seed)
+      ? storageStateFor(session, baseURL, seed)
       : {
           cookies: [],
           origins: [
@@ -175,7 +178,11 @@ export async function explore(
   /** stop ends --headed instead of the window closing (or Enter). */
   launch: { headless?: boolean; stop?: Promise<void> } = {},
 ): Promise<ExploreResult> {
-  const base = resolveBase(project.baseURL);
+  const baseURL = project.baseURL;
+  if (!baseURL) {
+    throw new Error(`${NO_APP_MESSAGE} explore looks at an app's pages: describe the product in PROJECT.md instead.`);
+  }
+  const base = resolveBase(baseURL);
   const nothing: ExploreResult = { runDir: "", pages: [], needsSession: [], unsettled: [], failed: [] };
   const startKeysOf = (paths: Array<string>) =>
     (paths.length ? paths : ["/"]).map((p) => pageKey(urlFor(p, base), base) ?? p);
@@ -234,7 +241,7 @@ export async function explore(
           const snapshot = await snapshotPage(page, base, {
             status: null,
             requestedUrl: current,
-            baseURL: project.baseURL,
+            baseURL,
             extraSkip: options.skip,
             signIn: session?.signIn,
           });
@@ -266,7 +273,7 @@ export async function explore(
       const snapshot = await snapshotPage(page, base, {
         status,
         requestedUrl: url,
-        baseURL: project.baseURL,
+        baseURL,
         extraSkip: options.skip,
         signIn: session?.signIn,
         key: given,
@@ -298,7 +305,7 @@ export async function explore(
       crawl: options.crawl,
       kitVersion: kitVersion(),
       settings: {
-        baseURL: project.baseURL,
+        baseURL,
         crawl: options.crawl,
         max: options.max,
         skip: options.skip ?? null,

@@ -171,7 +171,7 @@ test("a project without an app has nothing to capture", async () => {
     captureScreens(cfg, "orders-wall"),
     {
       message:
-        "This project has no app (no baseURL in recording.config.ts): put images or clips in scenes/orders-wall/screens/, or draw the screen in scene.ts.",
+        "This project has no app (recording.config.ts has no baseURL): put images or clips in scenes/orders-wall/screens/, or draw the screen in scene.ts.",
     },
   );
 });

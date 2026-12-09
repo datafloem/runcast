@@ -10,7 +10,7 @@ import {
 import { sleep } from "./cursor.ts";
 import type { PermissionsOption } from "./permissions.ts";
 import { test, type Recorder, type Ui } from "./recorder.ts";
-import { kitCommand } from "./project.ts";
+import { kitCommand, NO_APP_MESSAGE } from "./project.ts";
 import path from "node:path";
 import {
   captureSession,
@@ -265,7 +265,9 @@ export function scenario(
     // REC_SESSION=1: the context starts from the saved session (core/playwright.ts);
     // sessionStorage comes back here, before the first page loads.
     const dir = process.env.REC_PROJECT ?? "";
-    const session = process.env.REC_SESSION === "1" ? readSession(dir) : null;
+    // A project with no app has nothing to sign in to (core/playwright.ts ignores it too).
+    const session =
+      process.env.REC_SESSION === "1" && test.info().project.use.baseURL ? readSession(dir) : null;
     // The login scenario signs in itself, whatever REC_SESSION says.
     const loginScenario = path.basename(test.info().file) === "login.spec.ts";
     if (session && loginScenario)
@@ -461,8 +463,18 @@ export function appUrl(target: string, baseURL: string): string {
 }
 
 export function open(options: StepOptions & { path: string }): Step {
+  const target = (): string => {
+    const baseURL = test.info().project.use.baseURL;
+    if (!baseURL) {
+      throw new Error(
+        `${NO_APP_MESSAGE} open({ path: ${JSON.stringify(options.path)} }) needs the app: ` +
+          "show a scene() instead, or give recording.config.ts the app's baseURL.",
+      );
+    }
+    return appUrl(options.path, baseURL);
+  };
   const go = async ({ page }: StepContext) => {
-    await page.goto(appUrl(options.path, test.info().project.use.baseURL ?? page.url()));
+    await page.goto(target());
     await page.waitForLoadState("load");
   };
   return {
@@ -476,9 +488,7 @@ export function open(options: StepOptions & { path: string }): Step {
     run: async (ctx) => {
       const current = ctx.page.url();
       const there =
-        /^https?:/.test(current) &&
-        new URL(appUrl(options.path, test.info().project.use.baseURL ?? current)).pathname ===
-          new URL(current).pathname;
+        /^https?:/.test(current) && new URL(target()).pathname === new URL(current).pathname;
       if (!there) await go(ctx);
     },
   };

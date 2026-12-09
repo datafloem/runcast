@@ -203,15 +203,17 @@ async function captureScreen(
   size: { width: number; height: number },
   folder: string,
 ): Promise<string> {
-  const url = screenUrl(project.baseURL, screen.route);
-  const origin = new URL(project.baseURL).origin;
+  // captureScreens stops first in a project with no app.
+  const baseURL = project.baseURL!;
+  const url = screenUrl(baseURL, screen.route);
+  const origin = new URL(baseURL).origin;
   const seed = project.localStorage ?? {};
   const context = await browser.newContext({
     viewport: null,
     locale: project.locale ?? "en-US",
     colorScheme: project.colorScheme,
     storageState: session
-      ? storageStateFor(session, project.baseURL, seed)
+      ? storageStateFor(session, baseURL, seed)
       : { cookies: [], origins: [{ origin, localStorage: Object.entries(seed).map(([name, value]) => ({ name, value })) }] },
   });
   try {
@@ -236,12 +238,12 @@ async function captureScreen(
         throw new Error(`screen "${screen.id}": step ${index + 1} (${JSON.stringify(step)}) failed: ${reason}`);
       }
       // Checked after every step: a later step never types into a page outside the app.
-      assertInApp(page, screen, project.baseURL);
+      assertInApp(page, screen, baseURL);
     }
 
     if (screen.clip === undefined) {
       if (screen.steps?.length) await settle(page);
-      assertInApp(page, screen, project.baseURL);
+      assertInApp(page, screen, baseURL);
       const out = path.join(folder, `${screen.id}.png`);
       writeFileSync(out, await page.screenshot({ type: "png", animations: "disabled" }));
       replaceOthers(folder, screen.id, out);
@@ -255,7 +257,7 @@ async function captureScreen(
       const from = capture.now();
       await new Promise((done) => setTimeout(done, screen.clip! * 1000 + CLIP_TAIL_MS));
       await capture.stop();
-      assertInApp(page, screen, project.baseURL);
+      assertInApp(page, screen, baseURL);
       const out = path.join(folder, `${screen.id}.webm`);
       await encodeClip(captureDir, from, screen.clip, out);
       replaceOthers(folder, screen.id, out);
@@ -283,7 +285,7 @@ export async function captureScreens(
   const base = sceneBase(name);
   if (!project.baseURL) {
     throw new Error(
-      `This project has no app (no baseURL in recording.config.ts): put images or clips in scenes/${base}/screens/, or draw the screen in scene.ts.`,
+      `This project has no app (recording.config.ts has no baseURL): put images or clips in scenes/${base}/screens/, or draw the screen in scene.ts.`,
     );
   }
   const file = sceneFile(project.dir, base);

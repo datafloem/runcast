@@ -213,6 +213,14 @@ test("an address that does not load is reported", async () => {
   );
 });
 
+test("a project with no app has no pages to explore", async () => {
+  await assert.rejects(
+    explore({ dir, name: "Demo" }, options()),
+    /^Error: This project has no app \(recording\.config\.ts has no baseURL\): .* explore looks at an app's pages: describe the product in PROJECT\.md instead\.$/,
+  );
+  assert.ok(!existsSync(path.join(dir, ".explore")));
+});
+
 test("only ten runs are kept", async () => {
   for (let i = 0; i < 11; i++) await explore(project, options({ paths: ["/help"] }));
   assert.equal(readdirSync(path.join(dir, ".explore", "runs")).length, 10);
