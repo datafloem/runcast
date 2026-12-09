@@ -130,9 +130,11 @@ your computer, only when you or your assistant run the command named.
   That script runs the set's `set/build.py` (Python in your recording
   folder, which you or your assistant write) inside Blender, bakes its light
   with Cycles (on the GPU when there is one) and writes the set to
-  `assets/` (below). It reads and writes local files only, sends nothing
-  over the network and writes no Python bytecode; Blender itself may keep
-  its usual caches (such as compiled GPU kernels) where it always does.
+  `assets/` (below). Runcast's own script reads and writes local files
+  only, sends nothing over the network and writes no Python bytecode.
+  `build.py` is your project's own code: Blender runs it as written, so it
+  does whatever that code does. Blender itself may keep its usual caches
+  (such as compiled GPU kernels) where it always does.
 - `doctor` runs the Blender candidates above, in that order, with
   `--version` until one answers, to show which Blender `scene assets` would
   use. When the runtime is linked and its browser is installed, it also runs
@@ -140,9 +142,10 @@ your computer, only when you or your assistant run the command named.
   `about:blank` only to read the name of its WebGL renderer, and loads no
   page.
 
-**Stores, in your project's recording folder (all gitignored by the template, except `explore/site.json`)**
+**Stores, in your project's recording folder (gitignored by the template, except `explore/site.json` and the `scenes/` and `worlds/` folders, whose `scene.bundle.js` files are gitignored)**
 
-- `.env.local`: the test account and the optional ElevenLabs key.
+- `.env.local`: the test account, the optional ElevenLabs key and the
+  optional `BLENDER` path (the Blender `scene assets` runs).
 - `.youtube/`: the Google OAuth client file you download and the refresh token
   that `youtube auth` writes.
 - `videos/`, `narration/`, `.results/`, `.report/`: renders, audio, test

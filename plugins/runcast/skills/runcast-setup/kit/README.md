@@ -509,8 +509,9 @@ second). `empty("anchor_<name>", at)` marks a point the scene reads by name.
 `add_sky(time)` lights the set from every side (`morning`, `noon`,
 `afternoon`, `evening`, `overcast` or `night`); `add_sun(direction, energy,
 angle=1.5)` adds direct light and shadows along `direction`, softer with a
-larger `angle` in degrees. Without either, the bake uses an afternoon sky
-and a default sun. Neither is exported: the light lives in the lightmaps.
+larger `angle` in degrees. Only when the build adds no sky and no light at
+all does the bake use an afternoon sky and a default sun (a build with just
+a sun gets no sky light; one with just a sky gets no sun). Neither is exported: the light lives in the lightmaps.
 
 ```python
 from bake import add_sky, add_sun
