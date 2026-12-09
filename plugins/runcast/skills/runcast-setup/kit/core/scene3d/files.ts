@@ -22,7 +22,7 @@ export function setWorldName(world: string | undefined): void {
 }
 
 /** The scene's folder name, from the page's address (scenes/<name>/index.html). */
-function sceneName(): string {
+export function sceneName(): string {
   const parts = decodeURIComponent(location.pathname).split("/").filter(Boolean);
   return parts.length >= 2 ? parts[parts.length - 2]! : "<name>";
 }
@@ -65,11 +65,13 @@ export function fileBytes(path: string): Uint8Array<ArrayBuffer> {
 
 /**
  * The file decoded as an image, from its bytes (never from a URL, so WebGL
- * is never tainted). Decoded as stored: a three.js texture made from it
- * needs `flipY = false` and its UVs accordingly.
+ * is never tainted). Decoded as stored, top row first, unless `options` say
+ * otherwise. three.js ignores a texture's `flipY` for an ImageBitmap, so a
+ * texture on three's usual UVs (v = 1 at the top) needs the bitmap decoded
+ * with `{ imageOrientation: "flipY" }`, as screenTexture does.
  */
-export function imageBitmap(path: string): Promise<ImageBitmap> {
-  return createImageBitmap(new Blob([fileBytes(path)]));
+export function imageBitmap(path: string, options?: ImageBitmapOptions): Promise<ImageBitmap> {
+  return createImageBitmap(new Blob([fileBytes(path)]), options);
 }
 
 const urls = new Map<string, string>();

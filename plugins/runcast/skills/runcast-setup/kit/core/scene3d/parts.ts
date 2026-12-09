@@ -89,16 +89,19 @@ export function desk(opts: { width?: number; depth?: number; at?: Vec3; turn?: n
  * A monitor on a stand, facing +z before `turn`: a bezel and a face of
  * `width` x `height` metres. The face's material is a MeshBasicMaterial
  * (it gives light rather than taking it), in `userData.face`; its mesh is
- * `userData.faceMesh`.
+ * `userData.faceMesh`. `texture` (screenTexture or drawnScreen) is shown
+ * on the face, stretched to it: give the face the picture's proportions.
  */
-export function screen(opts: { width: number; height: number; at?: Vec3; turn?: number }): THREE.Group {
+export function screen(opts: { width: number; height: number; at?: Vec3; turn?: number; texture?: THREE.Texture }): THREE.Group {
   const { width, height } = opts;
   const group = new THREE.Group();
   const lift = 0.12;
   const dark = matte("#1c1f24", 0.45, 0.3);
   const bezel = new THREE.Mesh(new RoundedBoxGeometry(width + 0.03, height + 0.03, 0.025, 2, 0.006), dark);
   bezel.position.set(0, lift + height / 2, 0);
-  const face = new THREE.MeshBasicMaterial({ color: "#1b2230" });
+  const face = opts.texture
+    ? new THREE.MeshBasicMaterial({ color: "#ffffff", map: opts.texture })
+    : new THREE.MeshBasicMaterial({ color: "#1b2230" });
   const faceMesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), face);
   faceMesh.position.set(0, lift + height / 2, 0.0131);
   const neck = new THREE.Mesh(new THREE.BoxGeometry(0.04, lift + height / 2, 0.02), dark);

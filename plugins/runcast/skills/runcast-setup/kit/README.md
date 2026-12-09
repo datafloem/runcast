@@ -383,6 +383,7 @@ folder to `scenes/order-journey/` and run `scene check order-journey`.
 | `room`, `floor`, `block`, `desk`, `screen`, `rack`, `daylight` | A set in code and soft daylight                                                        |
 | `glowPoints`, `braid`, `arc`, `lightLine`                      | Effects, each `{ object, update }` (add `object` to the scene). `glowPoints`, `braid` and `arc` take `show: [from, to]`; `lightLine` takes `from` and `to` |
 | `tag`                                                          | A label in the scene, turned to the camera                                             |
+| `screenTexture`, `drawnScreen`                                 | A picture for `screen({ texture })`: a file in `screens/`, or a canvas drawn from t (below) |
 | `fileBytes`, `hasFile`, `imageBitmap`, `blobUrl`               | The bundled files: `fileBytes("assets/shelf.png")`, a world's as `world/assets/…`      |
 | `mulberry32`                                                   | Seeded random numbers (also `rng(seed)` in the context)                                |
 | `LAYER_SOLID`, `LAYER_GLASS`, `LAYER_FX`                       | Layers: solids (ambient occlusion, depth of field), glass, effects (bloom)             |
@@ -392,6 +393,20 @@ A font in `fonts/` is loaded under its file's base name:
 tunes the finish (exposure, ambient occlusion, depth of field from the
 camera keys, bloom, grain, vignette). Headlines (`{ from, to, title, sub? }`)
 show with `?headlines`, inside the format's safe area.
+
+**Screens.** A monitor shows a picture with `screen({ width, height,
+texture })`, stretched to its face (give the face the picture's
+proportions). `await screenTexture("orders")` in `build()` reads
+`screens/orders.png`, `.jpg` or `.webp` (a still) or `screens/orders.webm`
+or `.mp4` (a clip), and fails with the file to add when there is none. A
+clip never plays: before every frame it is seeked to the centre of its
+frame at scene time t, and holds its last frame past its end, so frames
+stay the same on every run; its frame rate is `screenTexture(id, { fps })`,
+default 30 (the browser cannot read it from the file). Use `.webm` (VP9):
+an `.mp4` (H.264) plays only in Google Chrome, not in Playwright's Chromium.
+`drawnScreen({ width, height, draw(ctx, t) })` is a canvas of that many
+pixels, cleared and drawn again from t on every frame, for a screen that
+moves with the story.
 
 **Commands** (on a 2D scene, `check` and `still` say it is one and stop):
 

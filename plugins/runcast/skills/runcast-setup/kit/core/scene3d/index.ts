@@ -13,3 +13,4 @@ export { block, daylight, desk, floor, rack, room, screen } from "./parts.ts";
 export { arc, braid, glowPoints, lightLine, type Effect, type TimeWindow } from "./fx.ts";
 export { tag, type Tag } from "./labels.ts";
 export { blobUrl, fileBytes, hasFile, imageBitmap } from "./files.ts";
+export { drawnScreen, screenTexture } from "./screens.ts";

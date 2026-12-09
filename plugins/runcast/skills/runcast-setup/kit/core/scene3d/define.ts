@@ -14,6 +14,7 @@ import { updateEffects } from "./fx.ts";
 import { mountHeadlines, type Headline } from "./headlines.ts";
 import type { ScreenShot } from "../scene-contract.ts";
 import { useRenderer } from "./parts.ts";
+import { syncScreens } from "./screens.ts";
 import { createPost, DEFAULT_LOOK, LAYER_FX, LAYER_GLASS, LAYER_LABEL, type Look } from "./post.ts";
 import { mulberry32 } from "./rng.ts";
 import { beatProblems, cameraAt, worldProblem, type CameraKey } from "./timeline.ts";
@@ -200,20 +201,27 @@ export function defineScene3d(def: Scene3d): void {
       throw error;
     }));
 
-  const seek = async (ms: number) => {
+  // Draws the frame at ms: every screen shows t (clips seeked, drawn screens drawn) before the frame renders.
+  const render = async (ms: number) => {
     const draw = await load();
     const t = Math.min(duration, Math.max(0, Number.isFinite(ms) ? ms : 0));
     try {
+      await syncScreens(t);
       draw(t);
     } catch (error) {
       showError(error);
       throw error;
     }
+  };
+  const seek = async (ms: number) => {
+    await render(ms);
     await nextPaint();
   };
 
-  // Live playback for a person: rAF timestamps drive seek; nothing reads the clock otherwise.
+  // Live playback for a person: rAF timestamps drive the frames; nothing reads the clock otherwise.
+  // A frame still waiting on a clip's seek is not overtaken: that tick is skipped.
   let playing = 0;
+  let busy = false;
   const start = () => {
     const token = ++playing;
     const loop = !params.has("record");
@@ -230,9 +238,18 @@ export function defineScene3d(def: Scene3d): void {
         origin = now;
         t = 0;
       }
-      seek(t).catch(() => {
-        playing++;
-      });
+      if (!busy) {
+        busy = true;
+        render(t).then(
+          () => {
+            busy = false;
+          },
+          () => {
+            busy = false;
+            playing++;
+          },
+        );
+      }
       requestAnimationFrame(tick);
     };
     load().then(
