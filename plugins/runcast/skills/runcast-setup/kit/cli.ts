@@ -614,7 +614,10 @@ function script(parts: Array<string>, extra: Array<string>): void {
  * the terminal, are passed on, so stopping this process (an agent harness,
  * CI, `kill <pid>`) stops the command and what it runs (Blender, Chrome).
  * A Ctrl-C in the terminal already reaches the command (same process group):
- * passing it on again would make Playwright quit without cleaning up. If
+ * passing it on again would make Playwright quit without cleaning up, so the
+ * first SIGINT with a terminal is not passed on. A second SIGINT is passed on
+ * always (a harness that keeps a terminal and sends `kill -INT` can still
+ * stop the command), and a third kills the command outright. If
  * this process exits while the command still runs (an error; on Windows,
  * where signals do not apply), the command is killed; a hard kill of this
  * process (SIGKILL, a closed console) cannot do that.
@@ -629,8 +632,11 @@ function run(
     env: { ...process.env, REC_PROJECT: projectDir, ...env },
   });
   const terminal = isatty(0);
+  let interrupts = 0;
   process.on("SIGINT", () => {
-    if (!terminal) child.kill("SIGINT");
+    interrupts++;
+    if (interrupts >= 3) child.kill("SIGKILL");
+    else if (!terminal || interrupts === 2) child.kill("SIGINT");
   });
   process.on("SIGTERM", () => child.kill("SIGTERM"));
   process.on("exit", () => {
