@@ -1,6 +1,6 @@
 ---
 name: runcast-scene-3d
-description: Use when a Runcast video or film needs a 3D scene — depth, light, a camera moving through a place (a shop, an office, a warehouse), the app's screens on monitors in a world, a set built in code with three.js or modelled and baked in Blender, or a 3D film with headlines and no app — or when someone asks to change, check, still, preview or render a scene that has a scene.ts in <recording folder>/scenes/<name>/ or a shared world in worlds/<world>/.
+description: Designs a 3D scene for a Runcast video or film — a three.js world in <recording folder>/scenes/<name>/scene.ts (or a world several scenes share, worlds/<world>/), with a camera moving through a place, the app's screens on monitors, supplied images and an optional set baked in Blender — built from reference images, checked with stills and a preview, and rendered frame by frame after the user approves. Use when a scene needs depth, light, a place or app screens in a world, for a 3D film with headlines, or to change, check, still, preview or render a scene that has a scene.ts. Flat HTML scenes stay with runcast-scene.
 ---
 
 # Designing a 3D scene
@@ -45,9 +45,13 @@ project's own. Everything runs through its `.kit/cli.ts`.
   string literal, `world: "<world>"`, and reads its files as `world/assets/…`.
   The world's files are part of every using scene's hash: changing the world
   records each of them again.
-- `scene.bundle.js` is built from `scene.ts` (three.js from the runtime) by
-  every command. Once it exists, `scenes/<name>/index.html?t=1500` in a
-  browser shows the frame at 1.5 s.
+- `scene.bundle.js` is built from `scene.ts` (three.js from the runtime)
+  only by a kit command (`scene still`, `check`, `preview`, `render`,
+  `screens`, or a scenario that shows the scene), never by saving
+  `scene.ts`. Opened in a browser, `scenes/<name>/index.html?t=1500` shows
+  the frame at 1.5 s **of the last build**: after editing `scene.ts`, run
+  `scene still` (step 5) before reloading the page, or it shows the old
+  frame.
 - Typecheck `scene.ts` with the project's TypeScript if it has one
   (`npx tsc -p <recording folder> --noEmit`), otherwise
   `npx --yes -p typescript@5 tsc -p <recording folder> --noEmit`.
@@ -55,7 +59,9 @@ project's own. Everything runs through its `.kit/cli.ts`.
 ## The contract
 
 `defineScene3d` sets `window.runcastScene = { duration, beats, start, seek,
-problems }`. The kit checks it before every capture and fails with the list
+problems }`: `duration` in ms, `beats` as `[{ id, at }]` in time order (`at`
+in ms, ids unique words such as `counter`, `travel`, `shelf`; each becomes
+a step `<step id>.<beat id>` a voice line can target). The kit checks it before every capture and fails with the list
 of `problems`, one sentence each (camera keys out of order, not starting at
 0 or not reaching the end, a beat that does not end on a hold, a `world`
 that is not a string literal).
@@ -90,11 +96,15 @@ that is not a string literal).
 ## Start from an example
 
 Copy one of the kit's examples (a made-up shop: an order travels from the
-counter to a shelf, three beats) and change it:
+counter to a shelf, three beats) and change it. `scenes/<name>/` may already
+exist (the plan copies `reference/` and `assets/images/` in first), so copy
+the example's **contents** into it (the trailing `/.`); without it, `cp`
+puts the example folder inside `scenes/<name>/`:
 
 ```bash
-cp -R tests/recording/.kit/examples/scene-3d/order-journey tests/recording/scenes/<name>   # set in code
-cp -R tests/recording/.kit/examples/scene-3d/shop-floor tests/recording/scenes/<name>      # set built in Blender
+mkdir -p tests/recording/scenes/<name>
+cp -R tests/recording/.kit/examples/scene-3d/order-journey/. tests/recording/scenes/<name>/   # set in code
+cp -R tests/recording/.kit/examples/scene-3d/shop-floor/. tests/recording/scenes/<name>/      # set built in Blender
 ```
 
 `order-journey` is code only: a counter with a drawn monitor, a shelf, a
@@ -110,7 +120,7 @@ A scene imports one module, `../../.kit/core/scene3d/index.ts`, and never
 
 | Export | What |
 |--------|------|
-| `defineScene3d({ duration, beats, camera, build, update?, headlines?, screens?, world?, background?, look? })` | The scene: `build(ctx)` once before the first frame (may be async), `update(t, ctx)` every frame |
+| `defineScene3d({ duration, beats, camera, build, update?, headlines?, screens?, world?, background?, look? })` | The scene: `beats` as `[{ id, at }]`, `camera` as `CameraKey`s; `build(ctx)` once before the first frame (may be async), `update(t, ctx)` every frame |
 | `Scene3d`, `Scene3dContext` | Their types; the context has `THREE`, `scene`, `camera`, `renderer`, `brand` (`color`, `logoUrl` for HTML only), `size`, `rng(seed)` |
 | `THREE` | three.js |
 | `cameraAt(keys, t)`, `CameraKey`, `CameraPose` | Camera keys `{ t, pos, look, fov, focus?, aperture?, hold? }` on a smooth path; `aperture` above 0 adds depth of field |
@@ -172,9 +182,10 @@ note which shot uses each.
    proportions, and take its colours from the palette sampled from the
    image.
 3. **Before any full render, compare.** Take a still from the camera angle
-   that matches the reference and show it next to the reference image: in
-   the built-in browser pane (two tabs side by side, or one throwaway page
-   under `.captures/`), or where there is no browser pane, show the user both
+   that matches the reference (`scene still`) and show it next to the
+   reference image: in the built-in browser pane, opened as `file://` URLs
+   with absolute paths (two tabs side by side, or one throwaway page under
+   `.captures/`), or where there is no browser pane, show the user both
    files. List every inventory row as done, changed or left out, with the
    reason.
 4. **Each correction the user makes against the reference is one change**;
@@ -236,9 +247,11 @@ never downloads it). Otherwise build the set in code.
   time of day, seeds). `empty("anchor_<name>", at)` marks a point the scene
   reads as `anchors.<name>`. Name your own modules other than `common.py`,
   `bake.py` or `export.py`.
-- **`scene assets <name> [--world] [--no-bake]`** runs Blender headless and
-  writes `assets/set.glb`, `assets/lightmaps.json` and `assets/lightmaps/`
-  (`--world` when a scene and a world share the name). The bake takes
+- **`scene assets <name> [--world] [--no-bake]`** runs Blender headless on
+  `scenes/<name>/set/` and writes `assets/set.glb`, `assets/lightmaps.json`
+  and `assets/lightmaps/`; `scene assets <world>` builds
+  `worlds/<world>/set/` the same way (`--world` only when a scene and a
+  world share the name). The bake takes
   minutes (about 2 for the `shop-floor` example on an Apple M1 Pro, longer
   on a CPU or a bigger set): run it in the background. **`--no-bake` light is
   not final**: seconds, for checking shapes and anchors only.
@@ -262,9 +275,13 @@ never downloads it). Otherwise build the set in code.
    a viewer should remember, the beats in order, the camera's path, the
    world, time of day and mood, which screens and images appear. Build
    nothing before the beats are agreed in the scenario.
-2. **Copy an example** and change the set, the beats, the camera keys and
-   the effects. Ask for reference and supplied images if there are none.
-3. **Check it:**
+2. **Ask for images before building**, if the plan has none: reference
+   images for `reference/` and images to show in the world for
+   `assets/images/` (see Images). Copy the files the user names into the
+   scene's folder, then read every reference image.
+3. **Copy an example** into `scenes/<name>/` (see Start from an example)
+   and change the set, the beats, the camera keys and the effects.
+4. **Check it:**
 
    ```bash
    node tests/recording/.kit/cli.ts scene check <name>
@@ -275,32 +292,43 @@ never downloads it). Otherwise build the set in code.
    `≈ <n> ms per frame: this scene at <fps> fps takes about <m> min to render`.
    Keep that line: it is the time you quote before every render (on an
    Apple M1 Pro about 0.5 s per 1080p frame).
-4. **A still first.** For each change, look at the frames it touches:
-   `scenes/<name>/index.html?t=<ms>&ss=1` in the built-in browser pane (fast,
-   1x supersampling), or
+5. **A still first.** After each change to `scene.ts` or its files, run
 
    ```bash
    node tests/recording/.kit/cli.ts scene still <name> --at <ms>   # .captures/scene-<name>/still-<ms>.png
    ```
 
+   It is the cheapest command that rebuilds `scene.bundle.js` (it opens the
+   scene and draws only that one frame, at full quality) and writes the
+   frame as a PNG: look at the PNG. To look at more moments without a
+   command each, then open the page in the built-in browser pane as a
+   `file://` URL with the absolute path,
+   `file:///<absolute path to the recording folder>/scenes/<name>/index.html?t=<ms>&ss=1`
+   (`ss=1`: 1x supersampling, quicker), and change `t`. The page shows the
+   last build: run `scene still` again after the next edit before reloading
+   it. Where there is no browser pane, use `scene still` for each moment.
    Look at the whole frame at output size: the beat's end, and any moment
    the camera passes something. Go through the composition checklist below.
-5. **Then the preview** (ask first, with its time; much shorter than the
-   final: half the size and frame rate, 1x supersampling):
+6. **Then the preview** (ask first, with its time):
 
    ```bash
    node tests/recording/.kit/cli.ts scene preview <name>
    ```
 
-   It writes the beats sheet, `.captures/scene-<name>/check/sheet.png` (one
-   tile per beat: its settled end), and `videos/scene-<name>.draft.mp4`. Look
-   at the sheet yourself, then show the user the sheet and the draft. Recommend
-   a preview after any change to motion or timing.
-6. **Change one thing at a time.** When the user reacts to a still or a
+   A draft draws half the frames (half the frame rate), each at half the
+   width and height and 1x supersampling instead of 2x. A frame also has
+   fixed costs (on an Apple M1 Pro a full-size frame takes about 350 ms at
+   1x against 500 ms at 2x), so quote it as "under half" of `scene check`'s
+   time: under 5 minutes for a 10-minute final. It writes the beats sheet,
+   `.captures/scene-<name>/check/sheet.png` (one tile per beat: its settled
+   end), and `videos/scene-<name>.draft.mp4`. Look at the sheet yourself,
+   then show the user the sheet and the draft. Recommend a preview after any
+   change to motion or timing.
+7. **Change one thing at a time.** When the user reacts to a still or a
    draft, change that, show the still again, and go on until they stop
    asking. When a reaction names a problem but not the fix ("too busy",
    "floats", "unclear"), offer two or three concrete fixes and recommend one.
-7. **The final, only after the user approves the draft, and only after
+8. **The final, only after the user approves the draft, and only after
    asking:** "The final render takes about <m> min (from scene check).
    Start it?" Run it in the background and report when it is done:
 
@@ -311,7 +339,7 @@ never downloads it). Otherwise build the set in code.
    In a film, the scenario shows it with `scene({ id, name, title,
    transition, back })` (add `headlines: true` for a film without
    voice-over), and `render` of the video records it at full quality.
-8. **Before saying it is done:** `scene check <name>` passes; `ffprobe` the
+9. **Before saying it is done:** `scene check <name>` passes; `ffprobe` the
    MP4 (size 1920×1080 or 1080×1920, frame rate, duration); look at stills
    at the beat boundaries.
 
