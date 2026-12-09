@@ -297,6 +297,86 @@ test("the check sheet shows a render-time scene's last frame for its beat", asyn
   assert.ok(px[2]! > 180 && px[0]! < 80, `tile ${px[0]},${px[1]},${px[2]}`);
 });
 
+/**
+ * A 3D scene's frame capture as frame-capture.ts writes it: frames at the
+ * output size (1920x1080 for a 960x540 page, scale 2), fresh for this kit so
+ * no browser runs. The clip is bright green (lime) with red bands along its
+ * left 8 % and right 32 %: read at the take's size, its rows would mix both
+ * halves of the frame, so the green parts would come out striped with red
+ * (an all-green clip would not show it).
+ */
+async function makeFrameScene(name: string, duration: number) {
+  const { sceneInputsHash } = await import("../core/scene-contract.ts");
+  const { frameCaptureFiles, frameLead, kitId } = await import("../scripts/video/frame-capture.ts");
+  const folder = path.join(project, "scenes", name);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, "index.html"), `<!-- ${name} -->`);
+  writeFileSync(path.join(folder, "scene.ts"), `// ${name}: a made-up 3D scene\n`);
+  const root = path.join(project, ".captures", `scene-${name}`);
+  mkdirSync(path.join(root, "capture"), { recursive: true });
+  const lead = frameLead(30);
+  const { events, steps, info } = frameCaptureFiles({
+    name,
+    duration,
+    beats: [{ id: "a", at: 0 }],
+    viewport: { width: 960, height: 540 },
+    scale: 2,
+    hash: sceneInputsHash(project, name),
+    frames: { fps: 30, ss: 2, draft: false, headlines: false, kit: kitId(), renderer: "made-up" },
+    leadMs: lead.ms,
+  });
+  execFileSync("ffmpeg", [
+    "-v", "error", "-y", "-f", "lavfi",
+    "-i",
+    `color=c=lime:s=${events.video.width}x${events.video.height}:d=${events.durationMs / 1000}:r=30,` +
+      "drawbox=x=0:y=0:w=iw*0.08:h=ih:color=red:t=fill,drawbox=x=iw*0.68:y=0:w=iw*0.32:h=ih:color=red:t=fill",
+    "-pix_fmt", "yuv420p", path.join(root, "capture", "screen.mp4"),
+  ]);
+  writeFileSync(path.join(root, "capture", "events.json"), JSON.stringify(events));
+  writeFileSync(path.join(root, "steps.json"), JSON.stringify(steps));
+  writeFileSync(path.join(root, "scene.json"), JSON.stringify(info));
+}
+
+test("a scene captured larger than the take is drawn whole", async () => {
+  const saved = Object.fromEntries(["REC_FRAME_SCALE", "REC_FRAME_SS", "REC_VIDEO_FPS"].map((k) => [k, process.env[k]]));
+  for (const key of Object.keys(saved)) delete process.env[key];
+  try {
+    await makeFrameScene("cube3d", 1000);
+    const dir = makeCapture("opening", Array(3).fill("red"), [
+      { id: "intro", seconds: 0, startMs: 0, title: "1. Intro" },
+      { id: "s", seconds: 1, startMs: 995, title: "2. Scene" },
+      { id: "s.a", seconds: 1, startMs: 1000, title: "Scene › a" },
+      { id: "after", seconds: 2, startMs: 2000, title: "3. After" },
+    ]);
+    const file = path.join(dir, "events.json");
+    const events = JSON.parse(readFileSync(file, "utf-8")) as Record<string, unknown>;
+    writeFileSync(
+      file,
+      JSON.stringify({
+        ...events,
+        spans: [{ from: 1000, to: 2000, kind: "scene", outMs: 1000, scene: "cube3d", in: "cut", out: "cut" }],
+        scenes: [{ t: 1000, name: "cube3d", duration: 1000, beats: [{ id: "a", at: 0 }], in: "cut", out: "cut", hash: "recorded", step: "s", title: "Scene" }],
+      }),
+    );
+    const video = await render(dir, { draft: true });
+    const [r, g, b] = centre(video, 1.5);
+    assert.ok(g > 180 && r < 80 && b < 80, `centre ${r},${g},${b}`);
+    // 10 % in from the content's top-left (content 72, 41, 1776 x 999; a draft is half size): green too, not stripes.
+    const [r2, g2] = corner(video, 1.5);
+    assert.ok(g2 > 180 && r2 < 80, `corner ${r2},${g2}`);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+/** Colour (r, g, b) 10 % in from the content's top-left, in a draft of a 960x540 page. */
+function corner(video: string, seconds: number): [number, number, number] {
+  return pixel(video, seconds, Math.round((72 + 0.1 * 1776) / 2), Math.round((41 + 0.1 * 999) / 2));
+}
+
 /** Colour (r, g, b) of the video's frame at `seconds`, at (x, y) of the 1920x1080 picture. */
 function pixel(video: string, seconds: number, x: number, y: number): [number, number, number] {
   const px = execFileSync("ffmpeg", [
