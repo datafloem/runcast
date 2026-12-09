@@ -1,6 +1,6 @@
 ---
 name: runcast-plan
-description: Plans a new demo or recorded-test video of a web app by interviewing the user step by step — goal, audience, duration, landscape or vertical (YouTube Shorts, Instagram Reels) format, which product areas it touches, whether to use existing records or create new ones and their form fields, the flow screen by screen, on-screen messages, captions, title cards, blurred fields and voice-over — and writes the agreed scenario to <recording folder>/scenarios/<name>.md. Then hands off to the runcast-scenario skill to write the Playwright test. Use when someone wants to create, plan or design a new recording scenario or demo video.
+description: Plans a new demo or recorded-test video of a web app by interviewing the user step by step — goal, audience, duration, landscape or vertical (YouTube Shorts, Instagram Reels) format, which product areas it touches, whether to use existing records or create new ones and their form fields, the flow screen by screen, on-screen messages, captions, title cards, 2D or 3D scenes (the world, its screens, reference images), blurred fields and voice-over, or a film of scenes only (also with no app) — and writes the agreed scenario to <recording folder>/scenarios/<name>.md. Then hands off to the runcast-scenario skill to write the Playwright test. Use when someone wants to create, plan or design a new recording scenario, demo video or film.
 ---
 
 # Planning a recording scenario by interview
@@ -15,6 +15,12 @@ Template: [`template.md`](template.md). The app's screens, records, known
 forms and existing steps: the recording folder's **`PROJECT.md`** (if it is
 missing, run the `runcast-setup` skill first). Filled-in examples: the
 other `scenarios/*.md` files.
+
+**A project with no app** (`recording.config.ts` has no `baseURL`; `doctor`
+prints "No app: scenes and cards only") makes films of scenes and title
+cards. Its `PROJECT.md` describes the product instead of screens: brand,
+words, audience, the claims true today and the scene catalog. Plan it as "A
+film of scenes only" (phase 1).
 
 ## Interview rules
 
@@ -106,6 +112,8 @@ Ask (over two or three messages; at most three questions each):
    no). If yes, the messages show at the bottom while each step lasts, so keep
    them short (≤ 6 words) and in the video's language. Write the decision
    ("Captions"); the test enables it with `scenario({ captions: true })`.
+   A 3D scene's headlines sit where a landscape caption sits: per scene, one
+   or the other (phase 4b).
 7. **"Do you want an opening card before the video and a closing card after
    it?"** (default no; each can be chosen alone). A card: brand background,
    the app's logo, a title and an optional subtitle. If yes, ask for each
@@ -135,6 +143,26 @@ Ask (over two or three messages; at most three questions each):
    then runs at the viewer's pace (sound cannot be stretched), so it takes
    longer, and that loading waits are cut, never sped up. Write the decision
    ("App sound"); the test passes `scenario({ appAudio: { volume, duckTo } })`.
+
+**A film of scenes only.** A video need not show the app: it can be scenes
+and title cards only, for instance a 3D film of the product in use. In a
+project with no app it always is; in an app project, offer it when the goal
+is a story the app cannot tell (a launch film, the product in the real
+world). For such a film:
+
+- Skip what needs the app: phase 2 (records, unless captured screens need
+  made-up ones), the vertical layout (question 4b; landscape or vertical is
+  still asked), blur, cube transitions and app sound (questions 8–10), and
+  per step Screen, Focus and Browser UI. The flow is a list of `scene` steps between
+  the cards (a closing `hold` if the last shot should stay); phase 4b
+  settles each scene.
+- The words on screen: 3D scenes show their headlines (`headlines: true`)
+  unless a voice-over carries the words, so captions (question 6) stay off
+  where headlines show.
+- Recommend `REC_VIDEO_FPS=60` in `.env.local` (write it to "Settings"): 3D
+  motion looks smoother, and frames take twice as long to render.
+- With no app, the app's screens can appear in the world only as supplied
+  files or drawings (phase 4b, question 7).
 
 Check `scenarios/*.md` first: if a similar scenario exists, ask whether to make
 a new one or change that one. Suggest a file name (`kebab-case`, e.g.
@@ -228,7 +256,8 @@ While drafting:
   moves between systems, what happens on the customer's side, the problem
   before the feature. Propose a **scene** for each (an animation the AI
   designs, played in the video like a step, joined to the app with a
-  transition) and mark the row "Scene"; phase 4b settles it.
+  transition), 2D (a diagram, text) or 3D (a place, light, a camera moving
+  through a world), and mark the row "Scene"; phase 4b settles it.
 - Take screens and transitions from `PROJECT.md`; every step should be doable
   with existing helpers where possible. Mark the rest "New helper needed".
 - Account for the app's known behaviours (`PROJECT.md`).
@@ -307,26 +336,113 @@ decisions visible on screen. Update the text, then move to the next group.
 
 ### 4b. Scenes (if any)
 
-For every row marked "Scene", settle with the user, then make it with the
-`runcast-scene` skill before the test is written:
+For every row marked "Scene", first ask **"2D or 3D?"** and recommend one:
+
+- **3D** when the idea needs space, light or a world: a place (a shop, an
+  office, a warehouse), the product in use, something travelling through a
+  building, the app's screens on a monitor in a room. Made with the
+  `runcast-scene-3d` skill; slower to render (frame by frame on the GPU).
+- **2D** for diagrams and text: boxes and arrows, a list or a number
+  building up, how data moves between systems drawn flat. Made with the
+  `runcast-scene` skill; quick to change.
+
+Then settle with the user:
 
 | Field      | Question / decision                                                          |
 | ---------- | ---------------------------------------------------------------------------- |
+| Kind       | 2D or 3D (above)                                                             |
 | Purpose    | What should the viewer understand from it, in one sentence                    |
 | Length     | Roughly how many seconds (usually 4–10)                                       |
-| Beats      | The moments in order, each one idea (`customer`, `order`, `invoice`)          |
-| Look       | Light or dark, the app's own look or a plain diagram; which records it shows  |
+| Beats      | The moments in order, each one idea (`customer`, `order`, `invoice`); in 3D each beat is a shot that ends on a still camera |
+| Look       | 2D: light or dark, the app's own look or a plain diagram; which records it shows. 3D: the questions below |
+| Headlines  | 3D only: the scene's own titles, on (`headlines: true` on the scene step) unless the voice-over carries the words. A 3D headline sits where a landscape caption sits: per scene, headlines or a caption, never both |
 | Transition | How the video gets to it (`transition`) and back (`back`, default the same): `fade` (default), `slide`, `cube`, `cut`, `lift` |
 
-Write the scene (`<recording folder>/scenes/<name>/index.html`), run
-`node tests/recording/.kit/cli.ts scene preview <name>`, check the contact
-sheet of its beats yourself, then show the user the sheet and the draft
-video. Change it until they approve; **do not go on before the user approves
-every scene.** Write each scene in the text ("Scenes") with its beats; a
-voice-over can later speak over single beats (`<step id>.<beat id>`).
-Scenes are added when rendering, so a scene can still change after the take:
-changing it later needs only a new render. A scene may open the video or
-follow another scene directly.
+**3D scenes: the world.** For 3D scenes ask these too, one question per
+message, in this order. With each, say what the answer changes and recommend
+one option (first, "(Recommended)"):
+
+1. **One world for all 3D scenes, or one each?** A shared world
+   (`worlds/<world>/`) is one set to build and a look that matches from scene
+   to scene; changing it records every scene that uses it again. Recommend
+   one shared world. With a single 3D scene, skip this: it has its own.
+2. **Built in code or in Blender?** Code builds in seconds and needs nothing
+   installed. Blender bakes soft daylight and contact shadows into the set,
+   but a bake takes minutes and every rebuild needs Blender 4.2 or later.
+   Recommend code unless the scene needs baked light and Blender is
+   installed: `node tests/recording/.kit/cli.ts doctor` shows whether it is
+   (Runcast never downloads it).
+3. **Time of day and mood?** It sets the light, the sky in the windows, the
+   colours and how calm the scene feels. Recommend a clear afternoon.
+4. **How do abstract ideas look?** Data, a connection, an approval, "the
+   cloud" (the digital cloud, never weather) need a shape in the world.
+   Recommend light-grid forms in the brand colour: glowing lines, points and
+   grids, kept apart from the solid set.
+5. **Is every claim on screen true?** Every headline, tag, sign, number and
+   screen in the world says something about the product. List each claim and
+   where it is shown to be true (in a project with no app, `PROJECT.md` >
+   "Claims true today"). Recommend showing only claims the user confirms
+   today; a claim nobody can back goes to "Open questions", not on screen.
+6. **Who is in the world, and what may they do?** People in the set are
+   made-up figures. When the story touches access or permissions, recommend
+   at least one person granted and one refused **on the same resource** (the
+   same shelf, record or door), so the viewer sees the rule work, not just a
+   yes.
+7. **Do the app's screens appear in the world at all?** If yes: which
+   screens, on what (a desk monitor, a wall, a phone in a hand) and from
+   which source. It decides what must exist before the scene is built:
+   - **Captured** from the running app (`scene screens`): exactly the app,
+     with made-up records seeded first (add them to "Records"). Recommend it
+     for screens that must look like the app, in an app project.
+   - **Supplied** files (`screens/<id>.png`, `.jpg`, `.webp`, `.webm`): a
+     designed mock-up, a screen the kit cannot reach.
+   - **Drawn** in the scene: a screen that changes with the story (a row
+     arrives as the parcel does).
+
+   Recommend a desk monitor the camera can come close to (a screen whose
+   text matters fills at least a third of the frame's width). In a project
+   with no app, screens come only from supplied files or drawings.
+8. **"Do you have reference images for how the world should look?"** An
+   asset sheet, concept art, photos of a real place or product. The set is
+   modelled after them (shapes, proportions, colours, materials, which props
+   exist); they are never drawn into the frame. Recommend at least one: a
+   reference beats a description. Copy the files the user names into
+   `scenes/<name>/reference/` (a shared world's: `worlds/<world>/reference/`;
+   PNG, JPEG or WebP). Then write the **reference inventory** into the
+   scenario: one row per thing in the images, with what it is, the shots it
+   appears in, and the details that must stay (counts, colours, materials,
+   signage text).
+9. **Which images can you supply for the world itself?** These are shown in
+   the frame: a logo as PNG for walls and signs, product or team photos,
+   illustrations, surface textures (wood, concrete, fabric). Real images look
+   better than drawn stand-ins: recommend at least the logo as a PNG and one
+   or two photos or textures that carry the brand. Ask for the file paths
+   (or have the user drop the files into `scenes/<name>/assets/images/`),
+   copy them there (a shared world's: `worlds/<world>/assets/images/`; PNG,
+   JPEG or WebP, no SVG), and note which shot uses each.
+
+Images, people and screens: made-up or licensed material only; no real
+customer data, faces or brands other than the user's own.
+
+**Making each scene.** Write the decisions into the text ("Scenes" and, for
+3D, its screens, images and reference inventory), then make the scene before
+the test is written:
+
+- **2D:** with the `runcast-scene` skill. Write the scene
+  (`<recording folder>/scenes/<name>/index.html`), run
+  `node tests/recording/.kit/cli.ts scene preview <name>`, check the contact
+  sheet of its beats yourself, then show the user the sheet and the draft
+  video.
+- **3D:** with the `runcast-scene-3d` skill, which reads these decisions: a
+  still before every draft, a preview before the final, and every long render
+  only after asking, with the time `scene check` quotes.
+
+Change it until they approve; **do not go on before the user approves every
+scene.** Write each scene in the text ("Scenes") with its beats; a voice-over
+can later speak over single beats (`<step id>.<beat id>`). Scenes are added
+when rendering, so a scene can still change after the take: changing it later
+needs only a new render. A scene may open the video or follow another scene
+directly.
 
 ### 5. Review and approval
 
@@ -343,7 +459,11 @@ Complete the text and summarise for the user:
 - Are steps needing new helpers listed?
 - Does every step that only shows something (no clicks the viewer follows)
   have a Focus? For `vertical-crop`, every such step needs one.
-- Is every scene approved by the user (phase 4b)?
+- Is every scene marked 2D or 3D and approved by the user (phase 4b)? For
+  3D: are the world, the source of every screen, the reference inventory
+  and the supplied images (with their shots) written down, and is every
+  claim on screen confirmed? No scene shows a headline and a caption at
+  once.
 
 Then ask: "The scenario text is ready — shall I write the test?"
 
