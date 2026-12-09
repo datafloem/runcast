@@ -22,8 +22,7 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sa
 
 /**
  * A tag at `at` (its centre), `height` metres tall (default 0.24; a sub-line
- * makes it taller). Fonts in the scene's fonts/ folder are loaded before
- * build(), so a canvas can use them.
+ * makes it taller), in the system's sans-serif font.
  */
 export function tag(opts: { text: string; sub?: string; at: Vec3; height?: number }): Tag {
   const scale = 2;

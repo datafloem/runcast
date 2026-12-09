@@ -35,7 +35,7 @@ function missing(path: string): Error {
   const world = worldName ?? "<world>";
   const where = clean.startsWith("world/")
     ? `worlds/${world}/${clean.slice("world/".length)}`
-    : `scenes/${sceneName()}/${clean} (or worlds/${world}/…)`;
+    : `scenes/${sceneName()}/${clean}, or put it in worlds/${world}/assets/ and read it as world/assets/…`;
   const folder = clean.startsWith("world/") ? clean.split("/")[1] : clean.split("/")[0];
   const bundled = clean.startsWith("world/") ? folder === "assets" : BUNDLED.includes(folder ?? "");
   const hint = bundled

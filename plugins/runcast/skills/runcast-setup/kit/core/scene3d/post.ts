@@ -11,6 +11,8 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { FullScreenQuad, Pass } from "three/examples/jsm/postprocessing/Pass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { SimplexNoise } from "three/examples/jsm/math/SimplexNoise.js";
+import { mulberry32 } from "./rng.ts";
 import type { CameraPose } from "./timeline.ts";
 
 /** Opaque surfaces: they write depth, get ambient occlusion and depth of field. */
@@ -73,6 +75,9 @@ class SolidPass extends Pass {
     renderer.setRenderTarget(this.target);
     renderer.setClearColor(this.background, 1);
     renderer.clear();
+    // The shadow map is drawn once a frame, here, with the solids as casters;
+    // the later passes (AO, focus, glass and effects) reuse it.
+    renderer.shadowMap.needsUpdate = true;
     renderer.render(this.scene, this.camera);
     this.copy.uniforms["tDiffuse"]!.value = this.target.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
@@ -123,6 +128,29 @@ class OverlayPass extends Pass {
     this.camera.layers.mask = mask;
     renderer.autoClear = autoClear;
   }
+}
+
+/**
+ * The denoise noise GTAOPass makes with Math.random (SimplexNoise), made
+ * again from a seed: the same frame must come out the same on every page load.
+ */
+function seededDenoiseNoise(size = 64): THREE.DataTexture {
+  const simplex = new SimplexNoise({ random: mulberry32(1) });
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size; i++) {
+    for (let j = 0; j < size; j++) {
+      const k = (i * size + j) * 4;
+      data[k] = (simplex.noise(i, j) * 0.5 + 0.5) * 255;
+      data[k + 1] = (simplex.noise(i + size, j) * 0.5 + 0.5) * 255;
+      data[k + 2] = (simplex.noise(i, j + size) * 0.5 + 0.5) * 255;
+      data[k + 3] = (simplex.noise(i + size, j + size) * 0.5 + 0.5) * 255;
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 /** Grade, vignette, grain seeded by the frame, and an optional blur-and-darken (`uFade`). */
@@ -190,6 +218,8 @@ export function createPost(
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = look.exposure;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  // Redrawn once a frame by the solid pass, not by every pass that renders the scene.
+  renderer.shadowMap.autoUpdate = false;
   const background = renderer.getClearColor(new THREE.Color());
 
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType }));
@@ -202,6 +232,9 @@ export function createPost(
   ao.enabled = look.ao > 0;
   ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1, samples: 16 });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+  ao.pdNoiseTexture.dispose();
+  ao.pdNoiseTexture = seededDenoiseNoise();
+  ao.pdMaterial.uniforms["tNoise"]!.value = ao.pdNoiseTexture;
   const bokeh = new BokehPass(scene, camera, { focus: 10, aperture: 0, maxblur: 0.006 });
   const overlay = new OverlayPass(scene, camera, solid.target.depthTexture!);
   // Tight and gentle: only true emitters bloom, and not into a haze.

@@ -66,6 +66,19 @@ test("seek draws the same pixels for the same time", async () => {
   assert.ok((await at(1200)).equals(a));
 });
 
+test("a fresh page draws the same pixels for the same time", async () => {
+  const shot = async () => {
+    const fresh = await browser.newPage({ viewport: { width: 320, height: 180 }, deviceScaleFactor: 1 });
+    await fresh.route(/^(https?|wss?):/i, (route) => route.abort());
+    await fresh.goto(`${fixtureUrl}?record&ss=1`);
+    await fresh.evaluate(() => (window as any).runcastScene.seek(700));
+    const png = await fresh.screenshot();
+    await fresh.close();
+    return png;
+  };
+  assert.ok((await shot()).equals(await shot()));
+});
+
 test("headlines show only with ?headlines", async () => {
   await page.goto(`${fixtureUrl}?record&ss=1`);
   await page.evaluate(() => (window as any).runcastScene.seek(500));

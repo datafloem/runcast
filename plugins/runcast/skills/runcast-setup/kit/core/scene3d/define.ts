@@ -83,10 +83,15 @@ function brandOf(): Scene3dContext["brand"] {
 
 /** The scene's fonts/ files as font faces, named by file ("fonts/Display-Bold.woff2" is "Display-Bold"). */
 async function loadFonts(): Promise<void> {
-  const faces = filesUnder("fonts")
-    .filter((file) => FONT_TYPES.test(file))
-    .map((file) => new FontFace(file.split("/").pop()!.replace(FONT_TYPES, ""), fileBytes(file)));
-  for (const face of faces) document.fonts.add(await face.load());
+  for (const file of filesUnder("fonts").filter((name) => FONT_TYPES.test(name))) {
+    const face = new FontFace(file.split("/").pop()!.replace(FONT_TYPES, ""), fileBytes(file));
+    try {
+      document.fonts.add(await face.load());
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`The font ${file} does not load (${reason}). Use a .woff2, .woff, .ttf or .otf file.`);
+    }
+  }
   await document.fonts.ready;
 }
 
