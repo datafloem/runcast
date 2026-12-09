@@ -4,7 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
 import { chromium, type Browser, type Page } from "@playwright/test";
-import { sceneProblems } from "../core/scene.ts";
+import { sceneBase, sceneProblems, sceneWorld } from "../core/scene.ts";
 
 const EXAMPLE = path.resolve(
   import.meta.dirname,
@@ -103,4 +103,25 @@ test("example scene plays its beats", async () => {
       assert.ok((await opacity(beats[i + 1]!.id)) < 0.05, `${beats[i + 1]!.id} shows early`);
     }
   }
+});
+
+test("seek and problems are checked when present", () => {
+  const ok = { duration: 3000, start, beats: [{ id: "a", at: 0 }] };
+  assert.deepEqual(sceneProblems({ ...ok, seek: async () => {} }), []);
+  assert.match(sceneProblems({ ...ok, seek: 5 }).join(" "), /seek must be a function/);
+  assert.deepEqual(sceneProblems({ ...ok, problems: ['beat "a" does not end on a camera hold (at 3000 ms).'] }),
+    ['beat "a" does not end on a camera hold (at 3000 ms).']);
+  assert.match(sceneProblems({ ...ok, problems: "no" }).join(" "), /problems must be a list/);
+});
+
+test("sceneWorld reads the world a scene names", () => {
+  assert.equal(sceneWorld(`defineScene3d({ world: "office", duration: 8000 })`), "office");
+  assert.equal(sceneWorld(`defineScene3d({ world: 'shop-floor' })`), "shop-floor");
+  assert.equal(sceneWorld(`defineScene3d({ duration: 8000 })`), null);
+  assert.throws(() => sceneWorld(`const w = "x"; defineScene3d({ world: w })`), /string literal/);
+});
+
+test("sceneBase strips a variant", () => {
+  assert.equal(sceneBase("orders@headlines"), "orders");
+  assert.equal(sceneBase("orders"), "orders");
 });

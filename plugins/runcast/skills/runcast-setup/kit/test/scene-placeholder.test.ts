@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { chromium, type Browser } from "@playwright/test";
-import { sceneHash } from "../core/scene-contract.ts";
+import { sceneHash, sceneInputsHash } from "../core/scene-contract.ts";
 
 process.env.REC_MODE = "rehearsal";
 const { Recorder } = await import("../core/recorder.ts");
@@ -35,6 +35,22 @@ test("the scene's hash follows its files", () => {
   assert.notEqual(sceneHash(dir), first);
   rmSync(path.join(dir, "note.txt"));
   assert.equal(sceneHash(dir), first);
+  writeFileSync(path.join(dir, "scene.bundle.js"), "built");
+  assert.equal(sceneHash(dir), first); // bundles are not inputs
+  rmSync(path.join(dir, "scene.bundle.js"));
+});
+
+test("a 3D scene's inputs hash follows its world", () => {
+  const scene = path.join(project, "scenes", "journey");
+  const world = path.join(project, "worlds", "office", "assets");
+  mkdirSync(scene, { recursive: true });
+  mkdirSync(world, { recursive: true });
+  writeFileSync(path.join(scene, "scene.ts"), `defineScene3d({ world: "office" })`);
+  writeFileSync(path.join(world, "lightmaps.json"), "{}");
+  const first = sceneInputsHash(project, "journey");
+  writeFileSync(path.join(world, "lightmaps.json"), `{"floor":"floor.png"}`);
+  assert.notEqual(sceneInputsHash(project, "journey"), first);
+  assert.equal(sceneInputsHash(project, "flow"), sceneHash(path.join(project, "scenes", "flow"))); // 2D unchanged
 });
 
 test("a scene step marks its beats in no wall time and opens no stage", async () => {

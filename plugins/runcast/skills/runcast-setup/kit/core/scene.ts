@@ -10,7 +10,7 @@ import { blockNetwork } from "./tab-capture.ts";
 import type { Step, StepOptions } from "./scenario.ts";
 import { brandStyle, sceneFile, sceneHash, sceneProblems } from "./scene-contract.ts";
 
-export { sceneFile, sceneHash, sceneProblems } from "./scene-contract.ts";
+export { sceneBase, sceneFile, sceneHash, sceneInputsHash, sceneProblems, sceneWorld } from "./scene-contract.ts";
 
 /**
  * A step that shows the scene `name` (scenes/<name>/index.html), reached by

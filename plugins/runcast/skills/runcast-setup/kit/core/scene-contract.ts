@@ -1,13 +1,14 @@
 // The scene contract (runcast-scene skill), kept free of other kit imports:
 // the scene command (scripts/scene.ts) loads it with plain Node.
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 /**
  * A scene folder's content as a short hash (file names and bytes): when it
- * changes, the scene's own capture is recorded again when rendering.
+ * changes, the scene's own capture is recorded again when rendering. Built
+ * bundles (`*.bundle.js`) are outputs, not inputs, and are left out.
  */
 export function sceneHash(dir: string): string {
   const hash = createHash("sha256");
@@ -16,7 +17,8 @@ export function sceneHash(dir: string): string {
       .sort()
       .flatMap((name) => {
         const file = path.join(folder, name);
-        return statSync(file).isDirectory() ? walk(file) : [file];
+        if (statSync(file).isDirectory()) return walk(file);
+        return name.endsWith(".bundle.js") ? [] : [file];
       });
   for (const file of walk(dir)) {
     hash.update(path.relative(dir, file));
@@ -37,12 +39,28 @@ export function sceneProblems(declared: unknown): Array<string> {
   if (typeof declared !== "object" || declared === null) {
     return ["window.runcastScene is missing: set it to { duration, beats, start }."];
   }
-  const scene = declared as { duration?: unknown; beats?: unknown; start?: unknown };
+  const scene = declared as {
+    duration?: unknown;
+    beats?: unknown;
+    start?: unknown;
+    seek?: unknown;
+    problems?: unknown;
+  };
   const problems: Array<string> = [];
   const duration = scene.duration;
   const hasDuration = typeof duration === "number" && Number.isFinite(duration) && duration > 0;
   if (!hasDuration) problems.push("duration must be the scene's length in ms (a number above 0).");
   if (typeof scene.start !== "function") problems.push("start() is missing: the kit calls it to play the scene.");
+  if (scene.seek !== undefined && typeof scene.seek !== "function") {
+    problems.push("seek must be a function: seek(ms) puts the scene at that time.");
+  }
+  if (scene.problems !== undefined) {
+    if (Array.isArray(scene.problems) && scene.problems.every((item) => typeof item === "string")) {
+      problems.push(...(scene.problems as Array<string>));
+    } else {
+      problems.push("problems must be a list of sentences (strings).");
+    }
+  }
   if (!Array.isArray(scene.beats)) {
     problems.push("beats must be a list of { id, at } (at: ms from start).");
     return problems;
@@ -73,9 +91,44 @@ export function sceneProblems(declared: unknown): Array<string> {
   return problems;
 }
 
+/** The scene a name belongs to: "orders@headlines" is the scene "orders". */
+export function sceneBase(name: string): string {
+  const at = name.indexOf("@");
+  return at < 0 ? name : name.slice(0, at);
+}
+
 /** The scene's file: <recording folder>/scenes/<name>/index.html. */
 export function sceneFile(projectDir: string, name: string): string {
-  return path.join(projectDir, "scenes", name, "index.html");
+  return path.join(projectDir, "scenes", sceneBase(name), "index.html");
+}
+
+/**
+ * The world a `scene.ts` names (`world: "office"`), or null when it names
+ * none. Throws when `world:` is followed by anything but a string literal.
+ */
+export function sceneWorld(source: string): string | null {
+  const key = /\bworld\s*:\s*/.exec(source);
+  if (!key) return null;
+  const literal = /^(?:"([^"\n]*)"|'([^'\n]*)')/.exec(source.slice(key.index + key[0].length));
+  if (!literal) throw new Error('world must be a string literal like world: "office"');
+  return literal[1] ?? literal[2] ?? null;
+}
+
+/**
+ * What a scene's capture depends on: the scene folder, and for a 3D scene
+ * (a `scene.ts` that names a world) the world's folder too. `name` may carry
+ * a variant ("orders@headlines"). A scene without a world hashes as
+ * `sceneHash` of its folder, so 2D scenes keep their cache keys.
+ */
+export function sceneInputsHash(projectDir: string, name: string): string {
+  const dir = path.join(projectDir, "scenes", sceneBase(name));
+  const own = sceneHash(dir);
+  const source = path.join(dir, "scene.ts");
+  if (!existsSync(source)) return own;
+  const world = sceneWorld(readFileSync(source, "utf8"));
+  if (world === null) return own;
+  const worldHash = sceneHash(path.join(projectDir, "worlds", world));
+  return createHash("sha256").update(own).update("\0").update(worldHash).digest("hex").slice(0, 16);
 }
 
 /** The brand as the CSS variables a scene reads. */
