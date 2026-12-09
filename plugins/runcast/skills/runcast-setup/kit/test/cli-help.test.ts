@@ -45,6 +45,14 @@ test("scene check and still refuse a 2D scene", async () => {
       assert.equal(run.status, 1, `${args.join(" ")}: ${run.stdout}${run.stderr}`);
       assert.match(run.stderr, /flat is a 2D scene: check and still are for 3D scenes \(scene\.ts with seek\)\./);
     }
+    for (const command of ["preview", "render"]) {
+      const run = spawnSync(process.execPath, [script, command, "flat", "--headlines"], {
+        encoding: "utf-8",
+        env: { ...process.env, REC_PROJECT: dir },
+      });
+      assert.equal(run.status, 1, `${command}: ${run.stdout}${run.stderr}`);
+      assert.match(run.stderr, /flat is a 2D scene: --headlines is for 3D scenes \(scene\.ts with seek\)\./);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

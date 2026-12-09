@@ -158,6 +158,13 @@ test("live 3D is refused", async () => {
   await assert.rejects(rehearse([scene({ name: "tiny", live: true })]), /always added when rendering/);
 });
 
+test("headlines for a 2D scene are refused", async () => {
+  await assert.rejects(
+    rehearse([scene({ name: "flow", headlines: true })]),
+    /scenes\/flow\/index\.html is a 2D scene: headlines: true is for 3D scenes/,
+  );
+});
+
 test("a scene name cannot carry a variant", async () => {
   await assert.rejects(rehearse([scene({ name: "tiny@headlines" })]), /cannot contain "@"/);
 });

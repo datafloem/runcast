@@ -74,6 +74,11 @@ export function scene(
               `${path.relative(process.cwd(), file)} is a 3D scene (it has seek): it is always added when rendering; remove live: true.`,
             );
           }
+          if (options.headlines && !checked.seek) {
+            throw new Error(
+              `${path.relative(process.cwd(), file)} is a 2D scene: headlines: true is for 3D scenes (scene.ts with seek).`,
+            );
+          }
           return checked;
         } finally {
           await probe.close();

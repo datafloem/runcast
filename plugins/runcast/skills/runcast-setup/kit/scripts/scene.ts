@@ -138,7 +138,10 @@ async function still(ms: number): Promise<void> {
 
 // Errors set the exit code instead of escaping (see scripts/video/run.ts).
 try {
-  if (command === "check" || command === "still") {
+  if (headlines && !(await isFrameScene(file))) {
+    console.error(`${name} is a 2D scene: --headlines is for 3D scenes (scene.ts with seek).`);
+    process.exitCode = 1;
+  } else if (command === "check" || command === "still") {
     if (!(await isFrameScene(file))) {
       console.error(`${name} is a 2D scene: check and still are for 3D scenes (scene.ts with seek).`);
       process.exitCode = 1;
