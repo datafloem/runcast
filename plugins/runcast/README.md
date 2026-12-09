@@ -84,8 +84,10 @@ your computer, only when you or your assistant run the command named.
   opened as `file://` pages) play too. During a take a scene is only opened
   in an unrecorded page to read its length and beats. A 3D scene (one with
   `seek`) is opened as a `file://` page in a separate headless Chrome with
-  WebGL on the GPU (in software only with `--allow-software`); its files
-  are inlined in its `scene.bundle.js`, so it fetches nothing. The kit blocks every
+  WebGL on the GPU (in software only with `--allow-software` or
+  `REC_ALLOW_SOFTWARE=1`); its own files are inlined in its
+  `scene.bundle.js`, and like a 2D scene it may show your project's logo
+  from a local file (`--runcast-logo`). The kit blocks every
   network request from the stage and scene pages; the recorder loads nothing. Files a step
   uploads are read from your recording folder and handed to your app in the
   browser only; a downloaded file the scenario opens is read from where the
@@ -151,8 +153,10 @@ your computer, only when you or your assistant run the command named.
   hash of the scene's files in `scene.json`); `scene render` writes
   `videos/scene-<name>.mp4` (and `.gif`). A 3D scene shown with its
   headlines is recorded to `.captures/scene-<name>@headlines/` (and
-  rendered to `videos/scene-<name>@headlines.mp4`); `scene still` writes
-  one frame to that scene's folder as `still-<ms>.png`, replaced with the
+  rendered to `videos/scene-<name>@headlines.mp4`, `.gif` with `--gif`,
+  `.draft.mp4` from `scene preview`). `scene still` writes one frame to
+  `.captures/scene-<name>/still-<ms>.png` (with `--headlines`:
+  `.captures/scene-<name>@headlines/still-<ms>.png`), replaced with the
   folder by the scene's next recording.
 
 **Records**

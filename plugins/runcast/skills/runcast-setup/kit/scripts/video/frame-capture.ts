@@ -387,7 +387,8 @@ export async function recordFrameCapture(
  * Draws one frame three times with others in between and compares them:
  * shots at the middle of the longest beat, 0, the middle, the end, the
  * middle. Identical when the three middle frames are byte-equal; msPerFrame
- * is the mean time of the five shots; duration is the scene's length (ms).
+ * is the mean time of the last four shots (the first also sets the scene
+ * up); duration is the scene's length (ms).
  */
 export async function checkDeterminism(
   project: ProjectConfig,
@@ -412,10 +413,11 @@ export async function checkDeterminism(
         at = beat.at + (end - beat.at) / 2;
       }
     });
-    const shots: Array<Buffer> = [];
+    // The first shot also sets the scene up (renderer, fonts, build(), shaders): only the four after it are timed.
+    const shots: Array<Buffer> = [await scene.shot(at)];
     const started = performance.now();
-    for (const ms of [at, 0, at, scene.duration, at]) shots.push(await scene.shot(ms));
-    const msPerFrame = (performance.now() - started) / shots.length;
+    for (const ms of [0, at, scene.duration, at]) shots.push(await scene.shot(ms));
+    const msPerFrame = (performance.now() - started) / (shots.length - 1);
     const identical = shots[0].equals(shots[2]) && shots[0].equals(shots[4]);
     return { at, identical, renderer: scene.renderer, msPerFrame, duration: scene.duration };
   } finally {

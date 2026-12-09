@@ -323,7 +323,7 @@ for a 3D film without voice-over; that is a separate capture,
 | `scene.ts`                      | The scene, with `defineScene3d` (below)                                                  |
 | `assets/`, `screens/`, `fonts/` | Files the scene reads, inlined into the bundle                                           |
 | `reference/`                    | Images the set is modelled after: never inlined into the bundle, not part of the scene's hash (changing one records nothing again) |
-| `scene.bundle.js`               | Built by the kit from `scene.ts` before each check or capture; gitignored (`*.bundle.js`) |
+| `scene.bundle.js`               | Built by the kit from `scene.ts` before each check, still or capture; gitignored (`*.bundle.js`) |
 
 A set shared by several scenes lives in `worlds/<world>/` (`assets/`, and
 `reference/` as above). A scene names it with a string literal,
@@ -410,7 +410,9 @@ node tests/recording/.kit/cli.ts scene render orders           # full quality: v
   browser cannot open the page at `?t=<ms>`. The scene's next capture
   replaces its folder, stills included.
 - `scene preview <name>`: a draft capture (half the size and frame rate,
-  1x supersampling), then the beats sheet and the draft MP4 as for 2D.
+  1x supersampling), then the beats sheet and the draft MP4 as for 2D. The
+  draft replaces a full-quality capture, so the next `scene render` or
+  video render records the scene at full quality again (minutes).
 - `scene render <name> [--gif] [--bare]`: full quality, captured again only
   when the scene, its world, the page size, frame scale, supersampling,
   frame rate, headline setting or the kit's runtime changed.
