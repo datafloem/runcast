@@ -8,7 +8,7 @@ import type { SourceSwitch } from "./capture-log.ts";
 import { loadProject } from "./project.ts";
 import { blockNetwork } from "./tab-capture.ts";
 import type { Step, StepOptions } from "./scenario.ts";
-import { brandStyle, sceneFile, sceneHash, sceneProblems } from "./scene-contract.ts";
+import { brandStyle, sceneFile, sceneInputsHash, sceneProblems } from "./scene-contract.ts";
 
 export { sceneBase, sceneFile, sceneHash, sceneInputsHash, sceneProblems, sceneWorld } from "./scene-contract.ts";
 
@@ -31,6 +31,8 @@ export function scene(
     transition?: SourceSwitch["transition"];
     back?: SourceSwitch["transition"];
     live?: boolean;
+    /** A 3D scene shown with its headlines (a separate capture: "<name>@headlines"). */
+    headlines?: boolean;
   },
 ): Step {
   const id = options.id ?? options.name;
@@ -46,18 +48,33 @@ export function scene(
     scene: options.name,
     run: async ({ page, rec }) => {
       const projectDir = rec.projectDir;
+      if (options.name.includes("@")) {
+        throw new Error(
+          `Scene names cannot contain "@" (${JSON.stringify(options.name)}): pass headlines: true for the headlines variant.`,
+        );
+      }
       const file = sceneFile(projectDir, options.name);
       if (!existsSync(file)) {
         throw new Error(`Scene not found: ${path.relative(process.cwd(), file)}.`);
       }
-      const url = `${pathToFileURL(file).href}?record`;
+      // A 3D scene (it has a scene.ts) is built first; esbuild loads only then.
+      if (existsSync(path.join(projectDir, "scenes", options.name, "scene.ts"))) {
+        await (await import("./scene3d-build.ts")).buildScene(projectDir, options.name);
+      }
+      const url = `${pathToFileURL(file).href}?record${options.headlines ? "&headlines" : ""}`;
 
       // Its contract, read in a page the video never shows.
       const check = async () => {
         const probe = await page.context().newPage();
         await blockNetwork(probe);
         try {
-          return await openScene(probe, url, file);
+          const checked = await openScene(probe, url, file);
+          if (options.live && checked.seek) {
+            throw new Error(
+              `${path.relative(process.cwd(), file)} is a 3D scene (it has seek): it is always added when rendering; remove live: true.`,
+            );
+          }
+          return checked;
         } finally {
           await probe.close();
         }
@@ -74,17 +91,18 @@ export function scene(
         rec.scenePlaceholder(
           { id, title },
           {
-            name: options.name,
+            name: options.headlines ? `${options.name}@headlines` : options.name,
             duration,
             beats,
             in: into,
             out: back,
-            hash: sceneHash(path.dirname(file)),
+            hash: sceneInputsHash(projectDir, options.name),
           },
         );
         return;
       }
 
+      await check(); // a 3D scene cannot play live: refused before the stage opens
       const project = await loadProject(projectDir);
       let scene = { duration: 0, beats: [] as Array<{ id: string; at: number }> };
       await rec.onStage(
@@ -122,7 +140,7 @@ async function openScene(
   page: Page,
   url: string,
   file: string,
-): Promise<{ duration: number; beats: Array<{ id: string; at: number }> }> {
+): Promise<{ duration: number; beats: Array<{ id: string; at: number }>; seek: boolean }> {
   await page.goto(url);
   const declared = await page.evaluateHandle(
     () => (window as unknown as { runcastScene?: unknown }).runcastScene,
@@ -135,9 +153,13 @@ async function openScene(
   }
   return page.evaluate(() => {
     const scene = (window as unknown as {
-      runcastScene: { duration: number; beats: Array<{ id: string; at: number }> };
+      runcastScene: { duration: number; beats: Array<{ id: string; at: number }>; seek?: unknown };
     }).runcastScene;
-    return { duration: scene.duration, beats: scene.beats.map((b) => ({ id: b.id, at: b.at })) };
+    return {
+      duration: scene.duration,
+      beats: scene.beats.map((b) => ({ id: b.id, at: b.at })),
+      seek: typeof scene.seek === "function",
+    };
   });
 }
 

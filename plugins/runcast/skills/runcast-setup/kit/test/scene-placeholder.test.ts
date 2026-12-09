@@ -1,6 +1,6 @@
 // Scenes added at render time: what a scene step leaves in a take.
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -21,6 +21,8 @@ before(async () => {
   writeFileSync(path.join(project, "recording.config.ts"), `export default { dir: import.meta.dirname, name: "Demo", baseURL: "http://localhost" };\n`);
   mkdirSync(path.join(project, "scenes"), { recursive: true });
   cpSync(EXAMPLE, path.join(project, "scenes", "flow"), { recursive: true });
+  cpSync(path.join(import.meta.dirname, "scene3d", "fixture"), path.join(project, "scenes", "tiny"), { recursive: true });
+  symlinkSync(path.resolve(import.meta.dirname, ".."), path.join(project, ".kit"), process.platform === "win32" ? "junction" : "dir");
 });
 after(async () => {
   await browser.close();
@@ -117,4 +119,45 @@ test("a live scene still plays on the stage in real time", async () => {
     assert.ok(Math.abs(gaps[i]! - want) < 400, `beat ${i} at ${gaps[i]} ms, want ${want}`);
   }
   await context.close();
+});
+
+/** Runs steps through a rehearsal recorder; returns the scenes the take logged. */
+async function rehearse(steps: Array<ReturnType<typeof scene>>) {
+  const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  try {
+    const page = await context.newPage();
+    const info = {
+      file: path.join(project, "scenarios", "rehearse.spec.ts"),
+      outputPath: (name: string) => path.join(project, name),
+    };
+    const rec = new Recorder(page, info as never);
+    await rec.start();
+    // Rehearsal keeps no capture log: collect what the step hands the recorder.
+    const scenes: Array<{ name: string; hash: string }> = [];
+    const place = rec.scenePlaceholder.bind(rec);
+    rec.scenePlaceholder = (step, placeholder) => {
+      scenes.push({ name: placeholder.name, hash: placeholder.hash });
+      place(step, placeholder);
+    };
+    for (const step of steps) await step.run({ page, rec, state: {} });
+    await rec.finish();
+    return { scenes };
+  } finally {
+    await context.close();
+  }
+}
+
+test("a 3D scene step builds its bundle and logs its variant", async () => {
+  const take = await rehearse([scene({ name: "tiny" }), scene({ name: "tiny", id: "again", headlines: true })]);
+  assert.ok(existsSync(path.join(project, "scenes", "tiny", "scene.bundle.js")));
+  assert.deepEqual(take.scenes.map((s) => s.name), ["tiny", "tiny@headlines"]);
+  assert.equal(take.scenes[0]!.hash, sceneInputsHash(project, "tiny"));
+});
+
+test("live 3D is refused", async () => {
+  await assert.rejects(rehearse([scene({ name: "tiny", live: true })]), /always added when rendering/);
+});
+
+test("a scene name cannot carry a variant", async () => {
+  await assert.rejects(rehearse([scene({ name: "tiny@headlines" })]), /cannot contain "@"/);
 });
