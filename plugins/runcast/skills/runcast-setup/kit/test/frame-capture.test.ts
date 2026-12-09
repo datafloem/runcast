@@ -2,7 +2,7 @@
 // then a 3D scene captured frame by frame in a browser (software WebGL allowed).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -13,9 +13,11 @@ import { captureChannel } from "../core/tab-capture.ts";
 import {
   checkDeterminism,
   frameCaptureFiles,
+  frameLead,
   frameTimes,
   gpuArgs,
   isSoftwareRenderer,
+  videoFps,
   webglRenderer,
 } from "../scripts/video/frame-capture.ts";
 import { recordSceneCapture, sceneCaptureFresh } from "../scripts/video/scene-capture.ts";
@@ -105,6 +107,37 @@ test("a frame capture writes what the renderer reads for a scene", () => {
   assert.equal(info.frames?.fps, 60);
 });
 
+test("the lead is a whole number of frames, and the files say so", () => {
+  assert.deepEqual(frameLead(30), { frames: 12, ms: 400 });
+  assert.equal(frameLead(24).frames, 10);
+  assert.ok(Math.abs(frameLead(24).ms - 1250 / 3) < 1e-9);
+  const lead = frameLead(24).ms;
+  const { events, steps, info } = frameCaptureFiles({
+    name: "journey", duration: 1000, beats: [{ id: "arrive", at: 0 }, { id: "settle", at: 500 }],
+    viewport: { width: 320, height: 180 }, scale: 1, hash: "abc", leadMs: lead,
+    frames: { fps: 24, ss: 1, draft: false, headlines: false, kit: "x", renderer: "gpu" },
+  });
+  assert.equal(info.startMs, lead);
+  assert.equal(events.durationMs, 1000 + 2 * lead);
+  assert.deepEqual(events.spans, [{ kind: "hold", from: lead, to: lead + 1000, outMs: 1000 }]);
+  assert.deepEqual(steps.steps.map((s) => s.startMs), [417, 917]);
+});
+
+test("REC_VIDEO_FPS must be a number above 0", () => {
+  const saved = process.env.REC_VIDEO_FPS;
+  try {
+    process.env.REC_VIDEO_FPS = "fast";
+    assert.throws(() => videoFps(), /REC_VIDEO_FPS must be a number above 0 \(got "fast"\)/);
+    process.env.REC_VIDEO_FPS = "0";
+    assert.throws(() => videoFps(), /REC_VIDEO_FPS/);
+    delete process.env.REC_VIDEO_FPS;
+    assert.equal(videoFps(), 30);
+  } finally {
+    if (saved === undefined) delete process.env.REC_VIDEO_FPS;
+    else process.env.REC_VIDEO_FPS = saved;
+  }
+});
+
 test("a seek scene is captured frame by frame into the usual files", async () => {
   process.env.REC_VIDEO_FPS = "10";
   const info = await recordSceneCapture(project, "tiny", { viewport: { width: 320, height: 180 }, scale: 1.5, format: "landscape" });
@@ -115,6 +148,17 @@ test("a seek scene is captured frame by frame into the usual files", async () =>
   assert.ok(sceneCaptureFresh(project.dir, "tiny", { width: 320, height: 180 }, 1.5));
   process.env.REC_VIDEO_FPS = "30";
   assert.ok(!sceneCaptureFresh(project.dir, "tiny", { width: 320, height: 180 }, 1.5)); // another frame rate
+});
+
+test("at 24 fps the scene starts on the frame the capture files name", async () => {
+  process.env.REC_VIDEO_FPS = "24";
+  const info = await recordSceneCapture(project, "tiny", { viewport: { width: 320, height: 180 }, scale: 1 });
+  const capture = path.join(project.dir, ".captures", "scene-tiny", "capture");
+  const events = JSON.parse(readFileSync(path.join(capture, "events.json"), "utf-8")) as { durationMs: number };
+  const frames = probeFrames(path.join(capture, "screen.mp4"));
+  assert.equal(frames, 25 + 2 * 10); // 0..1000 ms at 24 fps, and two leads of 10 frames
+  assert.ok(Math.abs(info.startMs - (10 * 1000) / 24) < 1e-6); // the 11th frame: 416.67 ms
+  assert.ok(Math.abs(events.durationMs - ((frames - 1) * 1000) / 24) < 1e-6); // the last frame's time
 });
 
 // Read in before(), so the skip is decided in the test (a skip option is read when the file loads).

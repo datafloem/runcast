@@ -28,6 +28,16 @@ export function sceneCaptureRoot(projectDir: string, name: string): string {
 /** Still frame before the scene starts and after it ends, as in the tab capture of a scene. */
 export const LEAD_MS = 400;
 
+/**
+ * The still lead of a frame capture on whole frames: LEAD_MS rounded to a
+ * frame count at `fps`, and that count's length in ms (416.67 at 24 fps), so
+ * the scene starts exactly where the capture files say.
+ */
+export function frameLead(fps: number): { frames: number; ms: number } {
+  const frames = Math.round((LEAD_MS * fps) / 1000);
+  return { frames, ms: (frames * 1000) / fps };
+}
+
 /** Chromium flags that put WebGL on the GPU; software rendering only when allowed. */
 export function gpuArgs(platform: NodeJS.Platform, allowSoftware: boolean): Array<string> {
   const args = ["--ignore-gpu-blocklist", "--enable-gpu-rasterization"];
@@ -75,6 +85,8 @@ export function frameCaptureFiles(input: {
   format?: string;
   hash: string;
   frames: FrameInfo;
+  /** The still lead before and after the scene (frameLead(fps).ms); default LEAD_MS. */
+  leadMs?: number;
 }): {
   events: CaptureFile;
   steps: {
@@ -87,11 +99,13 @@ export function frameCaptureFiles(input: {
   info: SceneCaptureInfo;
 } {
   const scenario = `scene-${input.name}`;
+  // Not rounded: on the capture's clock the scene starts on a whole frame (spans are fractional ms anyway).
+  const lead = input.leadMs ?? LEAD_MS;
   const events: CaptureFile = {
     scenario,
     viewport: input.viewport,
     scale: input.scale,
-    durationMs: input.duration + 2 * LEAD_MS,
+    durationMs: input.duration + 2 * lead,
     video: {
       file: "screen.mp4",
       startMs: 0,
@@ -101,7 +115,7 @@ export function frameCaptureFiles(input: {
     pointer: [],
     focus: [],
     navigations: [],
-    spans: [{ kind: "hold", from: LEAD_MS, to: LEAD_MS + input.duration, outMs: input.duration }],
+    spans: [{ kind: "hold", from: lead, to: lead + input.duration, outMs: input.duration }],
   };
   const steps = {
     scenario,
@@ -109,13 +123,13 @@ export function frameCaptureFiles(input: {
     compressWaits: false as const,
     format: input.format,
     steps: input.beats.map((beat) => {
-      const ms = LEAD_MS + beat.at;
+      const ms = lead + beat.at;
       return { id: beat.id, title: beat.id, seconds: Math.round(ms / 100) / 10, startMs: Math.round(ms) };
     }),
   };
   const info: SceneCaptureInfo = {
     hash: input.hash,
-    startMs: LEAD_MS,
+    startMs: lead,
     duration: input.duration,
     beats: input.beats,
     viewport: input.viewport,
@@ -138,7 +152,7 @@ export function kitId(): string {
 
 /** The frame rate of a frame capture: the video's (REC_VIDEO_FPS, default 30). */
 export function videoFps(): number {
-  return Number(process.env.REC_VIDEO_FPS ?? 30);
+  return positiveSetting("REC_VIDEO_FPS") ?? 30;
 }
 
 /** A number setting above 0, or undefined when it is not set. */
@@ -206,8 +220,11 @@ export async function openFrameScene(
 ): Promise<FrameScene> {
   const file = sceneFile(project.dir, name);
   if (!existsSync(file)) throw new Error(`No scene ${path.relative(process.cwd(), file)}.`);
-  const { buildScene } = await import("../../core/scene3d-build.ts");
-  await buildScene(project.dir, name);
+  // Only a scene.ts needs building: a seek scene without one never loads esbuild.
+  if (existsSync(path.join(path.dirname(file), "scene.ts"))) {
+    const { buildScene } = await import("../../core/scene3d-build.ts");
+    await buildScene(project.dir, name);
+  }
   const browser = await chromium.launch({
     channel: captureChannel(),
     headless: true,
@@ -267,7 +284,7 @@ export async function openFrameScene(
 /**
  * Captures a scene with seek frame by frame into .captures/scene-<name>/:
  * every frame drawn, screenshotted and piped to ffmpeg (capture/screen.mp4,
- * near-lossless), the first and last frames held for LEAD_MS, then the files
+ * near-lossless), the first and last frames held for LEAD_MS on whole frames (frameLead), then the files
  * a tab capture of a scene writes. scene.json is written last: a capture that
  * fails leaves none. `name` may carry "@headlines".
  */
@@ -327,11 +344,11 @@ export async function recordFrameCapture(
     };
 
     const times = frameTimes(scene.duration, fps);
-    const lead = Math.round((LEAD_MS * fps) / 1000);
+    const lead = frameLead(fps);
     const started = performance.now();
     for (let i = 0; i < times.length; i++) {
       const png = await scene.shot(times[i]);
-      const copies = 1 + (i === 0 ? lead : 0) + (i === times.length - 1 ? lead : 0);
+      const copies = 1 + (i === 0 ? lead.frames : 0) + (i === times.length - 1 ? lead.frames : 0);
       for (let copy = 0; copy < copies; copy++) await write(png);
       const done = i + 1;
       if (done % PROGRESS_EVERY === 0 && done < times.length) {
@@ -352,6 +369,7 @@ export async function recordFrameCapture(
       format: opts.format,
       hash: sceneInputsHash(project.dir, name),
       frames: { fps, ss, draft, headlines, kit: kitId(), renderer: scene.renderer },
+      leadMs: lead.ms,
     });
     writeFileSync(path.join(captureDir, "events.json"), JSON.stringify(events));
     writeFileSync(path.join(root, "steps.json"), JSON.stringify(steps, null, 2));
