@@ -693,10 +693,24 @@ screen is recorded.
 Vulkan on Linux), and every capture prints the renderer (`WebGL: …`). A
 software renderer (SwiftShader, llvmpipe) fails the capture unless
 `--allow-software` or `REC_ALLOW_SOFTWARE=1` is given; it works, far more
-slowly. On an Apple M1 Pro a 1080p frame takes about 0.5 s at 2x
+slowly. With software allowed, a Chrome whose GPU flags give no WebGL 2 at
+all (no GPU or no driver: a virtual machine, WSL, CI) is started once more
+with SwiftShader. On an Apple M1 Pro a 1080p frame takes about 0.5 s at 2x
 supersampling (about 350 ms at 1x), so a 20 s scene at 60 fps (1200 frames)
 renders in about 10 minutes. `scene check` prints the estimate for the
-scene and computer at hand.
+scene and computer at hand. `node .kit/scripts/gpu.ts [--allow-software]`
+prints the renderer a capture would get.
+
+**A frame that does not draw fails the capture.** The first frame may take
+up to 5 minutes (it also builds the set and compiles the shaders), every
+other frame up to 2 minutes; past that the capture stops with the frame's
+number and time (`Frame 412 of 601 (13700 ms) did not draw within 120 s`),
+instead of waiting forever. That happens when the GPU stops answering
+(the computer slept during a long render, the GPU driver restarted) or a
+texture or clip never loads: run it again, with the computer kept awake. A
+GPU reset during a capture (WebGL context lost) and a crashed page fail it
+the same way, so no blank frames are written. A screen clip must load, and
+show each frame, within 30 s.
 
 ## Starting from a step
 

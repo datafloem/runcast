@@ -107,7 +107,9 @@ your computer, only when you or your assistant run the command named.
   in an unrecorded page to read its length and beats. A 3D scene (one with
   `seek`) is opened as a `file://` page in a separate headless Chrome with
   WebGL on the GPU (in software only with `--allow-software` or
-  `REC_ALLOW_SOFTWARE=1`; `scene screens` opens it only to read its list of
+  `REC_ALLOW_SOFTWARE=1`, which, when the GPU gives no WebGL at all, starts
+  that Chrome once more with SwiftShader, Chrome's built-in software
+  renderer; `scene screens` opens it only to read its list of
   screens); its own files are inlined in its
   `scene.bundle.js`, and like a 2D scene it may show your project's logo
   from a local file (`--runcast-logo`). The kit blocks every
@@ -151,7 +153,8 @@ your computer, only when you or your assistant run the command named.
   use. When the runtime is linked and its browser is installed, it also runs
   the runtime's `scripts/gpu.ts`, which starts headless Chrome on
   `about:blank` only to read the name of its WebGL renderer, and loads no
-  page.
+  page (run by hand with `--allow-software`, it may start Chrome a second
+  time with SwiftShader, as a 3D scene would).
 
 **Stores, in your project's recording folder (gitignored by the template, except `explore/site.json` and the `scenes/` and `worlds/` folders, whose `scene.bundle.js` files are gitignored)**
 

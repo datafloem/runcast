@@ -17,6 +17,8 @@ import {
   frameTimes,
   gpuArgs,
   isSoftwareRenderer,
+  openFrameScene,
+  SOFTWARE_GPU_ARGS,
   videoFps,
   webglRenderer,
 } from "../scripts/video/frame-capture.ts";
@@ -52,6 +54,7 @@ before(async () => {
   mkdirSync(path.join(dir, "scenes"));
   cpSync(path.join(fixtures, "fixture"), path.join(dir, "scenes", "tiny"), { recursive: true });
   cpSync(path.join(fixtures, "fails-midway"), path.join(dir, "scenes", "fails-midway"), { recursive: true });
+  for (const name of ["never-settles", "context-lost"]) cpSync(path.join(fixtures, name), path.join(dir, "scenes", name), { recursive: true });
   project = { dir, name: "Demo", baseURL: "http://localhost" };
   // What WebGL runs on in a headless page with the capture's GPU flags, software not allowed.
   const browser = await chromium.launch({ channel: captureChannel(), headless: true, args: gpuArgs(process.platform, false) });
@@ -87,6 +90,47 @@ test("software WebGL is recognised and allowed only on request", () => {
   assert.ok(gpuArgs("darwin", false).includes("--use-angle=metal"));
   assert.ok(!gpuArgs("linux", false).includes("--enable-unsafe-swiftshader"));
   assert.ok(gpuArgs("linux", true).includes("--enable-unsafe-swiftshader"));
+});
+
+test("the software fallback's flags give WebGL 2 in SwiftShader", async () => {
+  const browser = await chromium.launch({ channel: captureChannel(), headless: true, args: [...SOFTWARE_GPU_ARGS] });
+  try {
+    const renderer = await webglRenderer(await browser.newPage());
+    assert.match(renderer, /swiftshader/i);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a frame that never draws fails, naming the frame, instead of waiting forever", async () => {
+  // never-settles' seek stops answering past 500 ms, like a GPU that stopped.
+  const scene = await openFrameScene(project, "never-settles", {
+    viewport: { width: 320, height: 180 },
+    scale: 1,
+    ss: 1,
+    headlines: false,
+    allowSoftware: true,
+    timeouts: { first: 20_000, frame: 1000 },
+  });
+  try {
+    assert.equal((await scene.shot(0, { index: 0, count: 11 })).subarray(1, 4).toString(), "PNG");
+    await assert.rejects(scene.shot(600, { index: 6, count: 11 }), {
+      message:
+        "Frame 7 of 11 (600 ms) did not draw within 1 s: the GPU stopped answering (did the computer sleep, or the GPU reset?), " +
+        "or a texture or clip in the scene never loaded. Run it again.",
+    });
+  } finally {
+    await scene.close();
+  }
+});
+
+test("a lost WebGL context fails the capture instead of writing blank frames", async () => {
+  // context-lost's update loses the context past 500 ms (as a GPU reset does).
+  await assert.rejects(
+    recordSceneCapture(project, "context-lost", { viewport: { width: 320, height: 180 }, scale: 1 }),
+    /The GPU reset while drawing \(WebGL context lost\), so the frame would be blank/,
+  );
+  assert.ok(!existsSync(path.join(project.dir, ".captures", "scene-context-lost", "scene.json")));
 });
 
 test("frame times cover the scene and end on its last instant", () => {

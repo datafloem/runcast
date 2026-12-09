@@ -404,6 +404,12 @@ the feed's own buttons sit there. Headlines already stay inside it.
 - **A software renderer is refused**: the machine has no usable GPU for
   WebGL 2 (CI, a virtual machine). Run where there is one, or pass
   `--allow-software` and expect it to be far slower.
+- **"Frame N of M (… ms) did not draw within … s"**, **"The GPU reset while
+  drawing (WebGL context lost)"** or **"Chrome's scene page crashed"**: the
+  GPU stopped answering during the capture, most often because the computer
+  slept during a long render. Run it again with the computer kept awake. If
+  it always stops at the same frame, a texture or clip of that frame never
+  loads: check the screens and images that frame shows.
 - **"Missing screen"**, **"Missing image"** or **"Missing file: … set.glb"**:
   the message names the file to add or the command to run (`scene screens`,
   `scene assets`).

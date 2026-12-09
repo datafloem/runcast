@@ -9,11 +9,10 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
 import { createCanvas } from "@napi-rs/canvas";
-import { chromium, type Browser } from "@playwright/test";
+import type { Browser } from "@playwright/test";
 import type { ProjectConfig } from "../core/project.ts";
 import { buildScene } from "../core/scene3d-build.ts";
-import { captureChannel } from "../core/tab-capture.ts";
-import { checkDeterminism, gpuArgs } from "../scripts/video/frame-capture.ts";
+import { checkDeterminism, launchWebGL } from "../scripts/video/frame-capture.ts";
 
 const kitDir = path.resolve(import.meta.dirname, "..");
 const fixtures = path.join(import.meta.dirname, "scene3d");
@@ -82,7 +81,7 @@ type Probe = {
 /** Runs `body` in the built "images" scene's page, after its first frame (build() has run). */
 async function inPage<T>(body: (probe: Probe) => Promise<T>): Promise<T> {
   await buildScene(cfg.dir, "images");
-  browser ??= await chromium.launch({ channel: captureChannel(), headless: true, args: gpuArgs(process.platform, true) });
+  browser ??= (await launchWebGL(true)).browser;
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   await page.route(/^(https?|wss?):/i, (route) => route.abort());
   try {
@@ -128,7 +127,7 @@ test("an image is colour, mipmapped and anisotropic unless it is data", async ()
 
 test("a poster keeps its transparency and its orientation", async () => {
   await buildScene(cfg.dir, "images");
-  browser ??= await chromium.launch({ channel: captureChannel(), headless: true, args: gpuArgs(process.platform, true) });
+  browser ??= (await launchWebGL(true)).browser;
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   await page.route(/^(https?|wss?):/i, (route) => route.abort());
   try {

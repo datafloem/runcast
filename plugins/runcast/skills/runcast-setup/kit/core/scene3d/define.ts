@@ -123,7 +123,14 @@ function showError(error: unknown): void {
   box.textContent = `The scene could not be drawn.\n\n${message}`;
 }
 
-async function createRuntime(def: Scene3d, params: URLSearchParams): Promise<(t: number) => void> {
+interface Runtime {
+  /** Draws the frame at t. */
+  draw(t: number): void;
+  /** Throws when WebGL lost its context: what is on the canvas is not the frame. */
+  check(): void;
+}
+
+async function createRuntime(def: Scene3d, params: URLSearchParams): Promise<Runtime> {
   const background = def.background ?? "#0b0d12";
   const look: Look = { ...DEFAULT_LOOK, ...def.look };
   if (document.readyState === "loading") {
@@ -143,6 +150,20 @@ async function createRuntime(def: Scene3d, params: URLSearchParams): Promise<(t:
   document.body.prepend(canvas);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
   renderer.setClearColor(new THREE.Color(background), 1);
+  // After a GPU reset (the computer slept, a driver restarted) three.js draws nothing and the
+  // canvas shows only the background: a frame then fails instead of being captured blank.
+  let contextLost = false;
+  canvas.addEventListener("webglcontextlost", () => {
+    contextLost = true;
+  });
+  const gl = renderer.getContext();
+  const checkContext = () => {
+    if (contextLost || gl.isContextLost()) {
+      throw new Error(
+        "The GPU reset while drawing (WebGL context lost), so the frame would be blank. Did the computer sleep, or did the GPU driver restart? Run it again.",
+      );
+    }
+  };
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -169,7 +190,9 @@ async function createRuntime(def: Scene3d, params: URLSearchParams): Promise<(t:
   const post = createPost(renderer, scene, camera, { width: width * dpr, height: height * dpr, ss, look });
   const headlines = params.has("headlines") && def.headlines?.length ? mountHeadlines(def.headlines, headlineBrand) : null;
 
-  return (t) => {
+  checkContext();
+  const draw = (t: number) => {
+    checkContext();
     const pose = cameraAt(def.camera, t);
     camera.position.set(...pose.pos);
     camera.fov = pose.fov;
@@ -182,7 +205,9 @@ async function createRuntime(def: Scene3d, params: URLSearchParams): Promise<(t:
     headlines?.update(t);
     // The grain changes 60 times a second of scene time, whatever the capture's frame rate.
     post.render(pose, Math.round((t * 60) / 1000));
+    checkContext();
   };
+  return { draw, check: checkContext };
 }
 
 /** Declares a 3D scene: sets window.runcastScene now, draws on the first seek or start. */
@@ -194,7 +219,7 @@ export function defineScene3d(def: Scene3d): void {
   const keys = Array.isArray(def.camera) ? def.camera : [];
   setWorldName(def.world);
 
-  let loading: Promise<(t: number) => void> | null = null;
+  let loading: Promise<Runtime> | null = null;
   const load = () =>
     (loading ??= createRuntime({ ...def, camera: keys }, params).catch((error: unknown) => {
       showError(error);
@@ -203,7 +228,7 @@ export function defineScene3d(def: Scene3d): void {
 
   // Draws the frame at ms: every screen shows t (clips seeked, drawn screens drawn) before the frame renders.
   const render = async (ms: number) => {
-    const draw = await load();
+    const { draw } = await load();
     const t = Math.min(duration, Math.max(0, Number.isFinite(ms) ? ms : 0));
     try {
       await syncScreens(t);
@@ -213,9 +238,17 @@ export function defineScene3d(def: Scene3d): void {
       throw error;
     }
   };
+  // The kit's frame capture bounds each seek (FRAME_TIMEOUTS in frame-capture.ts): a GPU that stops
+  // answering fails the frame there. A context lost while the frame reached the screen fails it here.
   const seek = async (ms: number) => {
     await render(ms);
     await nextPaint();
+    try {
+      (await load()).check();
+    } catch (error) {
+      showError(error);
+      throw error;
+    }
   };
 
   // Live playback for a person: rAF timestamps drive the frames; nothing reads the clock otherwise.

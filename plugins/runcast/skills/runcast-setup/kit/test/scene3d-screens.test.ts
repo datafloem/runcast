@@ -8,11 +8,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
-import { chromium, type Browser, type Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import type { ProjectConfig } from "../core/project.ts";
 import { buildScene } from "../core/scene3d-build.ts";
-import { captureChannel } from "../core/tab-capture.ts";
-import { checkDeterminism, gpuArgs } from "../scripts/video/frame-capture.ts";
+import { checkDeterminism, launchWebGL } from "../scripts/video/frame-capture.ts";
 
 const kitDir = path.resolve(import.meta.dirname, "..");
 const fixtures = path.join(import.meta.dirname, "scene3d");
@@ -59,7 +58,7 @@ after(async () => {
 /** A page of the built "screens" scene, as the capture opens it (software WebGL allowed). */
 async function screensPage(): Promise<Page> {
   await buildScene(cfg.dir, "screens");
-  browser ??= await chromium.launch({ channel: captureChannel(), headless: true, args: gpuArgs(process.platform, true) });
+  browser ??= (await launchWebGL(true)).browser;
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   await page.route(/^(https?|wss?):/i, (route) => route.abort());
   await page.goto(`${pathToFileURL(path.join(cfg.dir, "scenes", "screens", "index.html")).href}?record&ss=1`);
@@ -173,7 +172,7 @@ test("a solid and a tag over a screen are tone-mapped as they are off it", async
 
 test("a defocused screen's edge fades without a step", async () => {
   await buildScene(cfg.dir, "screens-defocus");
-  browser ??= await chromium.launch({ channel: captureChannel(), headless: true, args: gpuArgs(process.platform, true) });
+  browser ??= (await launchWebGL(true)).browser;
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   await page.route(/^(https?|wss?):/i, (route) => route.abort());
   try {

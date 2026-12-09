@@ -9,7 +9,7 @@ import type { Readable, Writable } from "node:stream";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { chromium, type Page } from "@playwright/test";
+import { chromium, type Browser, type Page } from "@playwright/test";
 import type { CaptureFile } from "../../core/capture-log.ts";
 import { frameScale, resolveFormat } from "../../core/format.ts";
 import { captureRootFor, type ProjectConfig } from "../../core/project.ts";
@@ -19,6 +19,16 @@ import type { SceneCaptureInfo } from "./scene-capture.ts";
 
 /** A progress line every this many frames. */
 const PROGRESS_EVERY = 30;
+
+/**
+ * How long one frame may take (the scene drawn, then screenshotted) before
+ * the capture fails instead of waiting forever: the first frame also loads
+ * fonts, builds the set, compiles shaders and decodes the lightmaps.
+ * Generous on purpose: a slow GPU at 2x supersampling, or software WebGL,
+ * takes seconds a frame. Only a GPU that stopped answering (the computer
+ * slept, the GPU reset) or a texture or clip that never loaded gets here.
+ */
+export const FRAME_TIMEOUTS = { first: 300_000, frame: 120_000 } as const;
 
 /** A scene's own capture folder: .captures/scene-<name>/ (name with its variant, e.g. "orders@headlines"). */
 export function sceneCaptureRoot(projectDir: string, name: string): string {
@@ -46,6 +56,43 @@ export function gpuArgs(platform: NodeJS.Platform, allowSoftware: boolean): Arra
   else if (platform === "linux") args.push("--use-angle=vulkan", "--enable-features=Vulkan");
   if (allowSoftware) args.push("--enable-unsafe-swiftshader");
   return args;
+}
+
+/**
+ * Chromium flags for WebGL in SwiftShader (software): tried when software is
+ * allowed and the GPU flags give no WebGL 2 (a computer without a GPU or its
+ * driver: a VM, WSL, CI).
+ */
+export const SOFTWARE_GPU_ARGS: ReadonlyArray<string> = [
+  "--ignore-gpu-blocklist",
+  "--use-angle=swiftshader",
+  "--enable-unsafe-swiftshader",
+];
+
+/**
+ * Headless Chrome for drawing WebGL, and its renderer's name ("none" without
+ * WebGL 2): started with gpuArgs; when software is allowed and that gives no
+ * WebGL 2, started once more with SOFTWARE_GPU_ARGS. The callers still
+ * refuse a software renderer unless it is allowed.
+ */
+export async function launchWebGL(allowSoftware: boolean): Promise<{ browser: Browser; renderer: string }> {
+  const attempts = [gpuArgs(process.platform, allowSoftware)];
+  if (allowSoftware) attempts.push([...SOFTWARE_GPU_ARGS]);
+  for (const [index, args] of attempts.entries()) {
+    const browser = await chromium.launch({ channel: captureChannel(), headless: true, args });
+    let renderer: string;
+    try {
+      const probe = await browser.newPage();
+      renderer = await webglRenderer(probe);
+      await probe.close();
+    } catch (error) {
+      await browser.close();
+      throw error;
+    }
+    if (renderer !== "none" || index === attempts.length - 1) return { browser, renderer };
+    await browser.close();
+  }
+  throw new Error("No way to start Chrome was tried.");
 }
 
 /** Whether a WebGL renderer name is a software renderer. */
@@ -197,15 +244,21 @@ export interface FrameScene {
   renderer: string;
   duration: number;
   beats: Array<{ id: string; at: number }>;
-  /** Draws the scene at `ms` and returns the page as a PNG. */
-  shot(ms: number): Promise<Buffer>;
+  /**
+   * Draws the scene at `ms` and returns the page as a PNG; `frame` (index
+   * from 0) names the frame in errors. Fails when the frame does not draw
+   * within FRAME_TIMEOUTS, when the page crashes, or when WebGL loses its
+   * context (the runtime throws then), instead of waiting or writing blank frames.
+   */
+  shot(ms: number, frame?: { index: number; count: number }): Promise<Buffer>;
   close(): Promise<void>;
 }
 
 /**
  * Opens a scene with seek for frame-by-frame drawing: builds its scene.ts,
- * opens it in headless Chrome with WebGL on the GPU, checks the contract and
- * the renderer (software only when allowed) and prints the renderer's name.
+ * opens it in headless Chrome with WebGL on the GPU (launchWebGL), checks
+ * the renderer (software only when allowed) and prints its name, then
+ * checks the contract. `timeouts` replaces FRAME_TIMEOUTS (tests).
  */
 export async function openFrameScene(
   project: ProjectConfig,
@@ -216,6 +269,7 @@ export async function openFrameScene(
     ss: number;
     headlines: boolean;
     allowSoftware: boolean;
+    timeouts?: { first: number; frame: number };
   },
 ): Promise<FrameScene> {
   const file = sceneFile(project.dir, name);
@@ -225,12 +279,21 @@ export async function openFrameScene(
     const { buildScene } = await import("../../core/scene3d-build.ts");
     await buildScene(project.dir, name);
   }
-  const browser = await chromium.launch({
-    channel: captureChannel(),
-    headless: true,
-    args: gpuArgs(process.platform, opts.allowSoftware),
-  });
+  const { browser, renderer } = await launchWebGL(opts.allowSoftware);
   try {
+    console.log(`WebGL: ${renderer}`);
+    if (/^none$/i.test(renderer)) {
+      throw new Error(
+        opts.allowSoftware
+          ? "WebGL 2 is not available in this Chrome, not even in software (SwiftShader), so a 3D scene cannot be drawn. Check that Chrome can start with GPU access here."
+          : "WebGL 2 is not available in this Chrome, so a 3D scene cannot be drawn. Check that Chrome runs with GPU access (or SwiftShader with --allow-software).",
+      );
+    }
+    if (isSoftwareRenderer(renderer) && !opts.allowSoftware) {
+      throw new Error(
+        `WebGL runs in software here (${renderer}). Use a computer with a GPU, or pass --allow-software (REC_ALLOW_SOFTWARE=1) to render anyway, slowly.`,
+      );
+    }
     const context = await browser.newContext({
       viewport: { width: Math.round(opts.viewport.width), height: Math.round(opts.viewport.height) },
       deviceScaleFactor: opts.scale,
@@ -238,6 +301,15 @@ export async function openFrameScene(
       locale: project.locale ?? "en-US",
     });
     const page = await context.newPage();
+    // A crashed page (out of memory, a GPU reset) answers nothing: the frame being drawn fails at once.
+    let crashed = false;
+    const crash = new Promise<never>((_, reject) =>
+      page.once("crash", () => {
+        crashed = true;
+        reject(new Error("The scene page crashed."));
+      }),
+    );
+    crash.catch(() => {});
     await blockNetwork(page);
     await page.goto(`${pathToFileURL(file).href}?record&ss=${opts.ss}${opts.headlines ? "&headlines" : ""}`);
     const declared = await page.evaluateHandle(() => (window as unknown as { runcastScene?: unknown }).runcastScene);
@@ -249,34 +321,57 @@ export async function openFrameScene(
       throw new Error(`${path.relative(process.cwd(), file)} does not keep the scene contract:\n- ${problems.join("\n- ")}`);
     }
     await page.addStyleTag({ content: brandStyle(project.brand, project.dir) });
-    const renderer = await webglRenderer(page);
-    console.log(`WebGL: ${renderer}`);
-    if (/^none$/i.test(renderer)) {
-      throw new Error(
-        "WebGL 2 is not available in this Chrome, so a 3D scene cannot be drawn. Check that Chrome runs with GPU access (or SwiftShader with --allow-software).",
-      );
-    }
-    if (isSoftwareRenderer(renderer) && !opts.allowSoftware) {
-      throw new Error(
-        `WebGL runs in software here (${renderer}). Use a computer with a GPU, or pass --allow-software (REC_ALLOW_SOFTWARE=1) to render anyway, slowly.`,
-      );
-    }
     const { duration, beats } = await page.evaluate(() => {
       const s = (window as unknown as {
         runcastScene: { duration: number; beats: Array<{ id: string; at: number }> };
       }).runcastScene;
       return { duration: s.duration, beats: s.beats.map((b) => ({ id: b.id, at: b.at })) };
     });
+    const timeouts = opts.timeouts ?? FRAME_TIMEOUTS;
+    let drawn = 0;
     return {
       renderer,
       duration,
       beats,
-      async shot(ms) {
-        await page.evaluate(
-          (t) => (window as unknown as { runcastScene: { seek(ms: number): Promise<void> } }).runcastScene.seek(t),
-          ms,
-        );
-        return page.screenshot({ type: "png" });
+      async shot(ms, frame) {
+        const at = `${Math.round(ms * 100) / 100} ms`;
+        const label = frame ? `Frame ${frame.index + 1} of ${frame.count} (${at})` : `The frame at ${at}`;
+        const limit = drawn++ === 0 ? timeouts.first : timeouts.frame;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `${label} did not draw within ${Math.round(limit / 100) / 10} s: the GPU stopped answering ` +
+                    "(did the computer sleep, or the GPU reset?), or a texture or clip in the scene never loaded. Run it again.",
+                ),
+              ),
+            limit,
+          );
+        });
+        // A seek cannot be cancelled: after a timeout or a crash it settles when the browser closes.
+        const work = (async () => {
+          await page.evaluate(
+            (t) => (window as unknown as { runcastScene: { seek(ms: number): Promise<void> } }).runcastScene.seek(t),
+            ms,
+          );
+          return page.screenshot({ type: "png", timeout: limit });
+        })();
+        work.catch(() => {});
+        try {
+          return await Promise.race([work, late, crash]);
+        } catch (error) {
+          if (crashed) {
+            throw new Error(
+              `${label} was not drawn: Chrome's scene page crashed (out of memory or GPU memory, or the GPU reset). ` +
+                "Run it again; if it crashes again, try REC_FRAME_SS=1.",
+            );
+          }
+          throw error;
+        } finally {
+          clearTimeout(timer);
+        }
       },
       close: () => browser.close(),
     };
@@ -352,7 +447,7 @@ export async function recordFrameCapture(
     const lead = frameLead(fps);
     const started = performance.now();
     for (let i = 0; i < times.length; i++) {
-      const png = await scene.shot(times[i]);
+      const png = await scene.shot(times[i]!, { index: i, count: times.length });
       const copies = 1 + (i === 0 ? lead.frames : 0) + (i === times.length - 1 ? lead.frames : 0);
       for (let copy = 0; copy < copies; copy++) await write(png);
       const done = i + 1;
@@ -419,9 +514,10 @@ export async function checkDeterminism(
       }
     });
     // The first shot also sets the scene up (renderer, fonts, build(), shaders): only the four after it are timed.
-    const shots: Array<Buffer> = [await scene.shot(at)];
+    const times = [at, 0, at, scene.duration, at];
+    const shots: Array<Buffer> = [await scene.shot(at, { index: 0, count: times.length })];
     const started = performance.now();
-    for (const ms of [0, at, scene.duration, at]) shots.push(await scene.shot(ms));
+    for (let i = 1; i < times.length; i++) shots.push(await scene.shot(times[i]!, { index: i, count: times.length }));
     const msPerFrame = (performance.now() - started) / (shots.length - 1);
     const identical = shots[0].equals(shots[2]) && shots[0].equals(shots[4]);
     return { at, identical, renderer: scene.renderer, msPerFrame, duration: scene.duration };

@@ -10,11 +10,10 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
 import { createCanvas } from "@napi-rs/canvas";
-import { chromium, type Browser, type Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import type { ProjectConfig } from "../core/project.ts";
 import { buildScene } from "../core/scene3d-build.ts";
-import { captureChannel } from "../core/tab-capture.ts";
-import { gpuArgs } from "../scripts/video/frame-capture.ts";
+import { launchWebGL } from "../scripts/video/frame-capture.ts";
 
 const kitDir = path.resolve(import.meta.dirname, "..");
 const fixtures = path.join(import.meta.dirname, "scene3d");
@@ -29,7 +28,7 @@ let worldPage: Page;
 /** A page of the built scene, after its first frame (build() has run and set window.__set). */
 async function open(name: string): Promise<Page> {
   await buildScene(cfg.dir, name);
-  browser ??= await chromium.launch({ channel: captureChannel(), headless: true, args: gpuArgs(process.platform, true) });
+  browser ??= (await launchWebGL(true)).browser;
   const opened = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   await opened.route(/^(https?|wss?):/i, (route) => route.abort());
   await opened.goto(`${pathToFileURL(path.join(cfg.dir, "scenes", name, "index.html")).href}?record&ss=1`);

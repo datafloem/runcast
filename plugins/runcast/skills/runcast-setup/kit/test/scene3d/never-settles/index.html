@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A scene whose frames stop drawing midway</title>
+  </head>
+  <body>
+    <script>
+      // Like a GPU that stops answering: past half its duration, seek never settles.
+      window.runcastScene = {
+        duration: 1000,
+        beats: [{ id: "only", at: 0 }],
+        start() {},
+        seek(ms) {
+          if (ms > 500) return new Promise(() => {});
+          return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+        },
+      };
+    </script>
+  </body>
+</html>

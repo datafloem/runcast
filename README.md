@@ -427,7 +427,9 @@ frame is exact however long it takes to draw. On an Apple M1 Pro a
 headless Chrome uses. Where WebGL only runs in software (a computer or CI
 machine without a usable GPU), rendering is refused unless you allow it
 with `--allow-software` (or `REC_ALLOW_SOFTWARE=1` in `.env.local`): it
-works, far more slowly.
+works, far more slowly. Keep the computer awake during a long render: if
+the graphics chip stops answering (the computer slept), the render stops
+with the frame it was drawing, and you run it again.
 
 **Try it with an example.** The kit comes with two complete 3D scenes in
 `.kit/examples/scene-3d/`: `order-journey`, built in code, and `shop-floor`,
