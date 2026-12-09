@@ -261,6 +261,7 @@ function link(runtime: string): void {
       names: [".auth", ".auth/"],
       add: "# Runcast saved sign-in session (a credential)\n.auth/\n",
     },
+    { names: ["*.bundle.js"], add: "# Runcast 3D scene bundles (built from scene.ts)\n*.bundle.js\n" },
   ].filter(({ names }) => !lines.some((line) => names.includes(line.trim())));
   if (missing.length > 0) {
     appendFileSync(
