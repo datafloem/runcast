@@ -31,6 +31,8 @@ an order"*.
 
 - Node 22.18 or newer, and Google Chrome (or Playwright's Chromium).
 - `ffmpeg` for video and voice-over.
+- Optional, only for 3D sets built in Blender (`scene assets`): Blender 4.2
+  or later, which you install yourself.
 - Video, test and rehearsal runs work on macOS, Linux, Windows 10/11 and CI:
   video records a headless Chrome tab, with no permission and no screen.
 - Optional screen capture (`REC_CAPTURE=screen`, for flows that must show
@@ -113,6 +115,31 @@ your computer, only when you or your assistant run the command named.
   description, tags and privacy setting, and a thumbnail frame to your
   channel. Nothing is uploaded until you approve the details.
 
+**Runs**
+
+- **Blender**, only when you run `scene assets <name>`, and only a Blender
+  you installed: Runcast never downloads or installs it. It is found
+  through `BLENDER` (in the environment or `tests/recording/.env.local`;
+  when set, nothing else is tried), else `blender` on your `PATH`, else
+  where Blender installs (`/Applications/Blender.app` on macOS,
+  `Blender Foundation\Blender <version>\blender.exe` under Program Files on
+  Windows, `/snap/bin/blender`, `/usr/bin/blender` or
+  `/opt/blender/blender` on Linux). It runs headless
+  (`-b --factory-startup`: your Blender preferences and add-ons are not
+  loaded) with the runtime's `blender/run.py`, from your recording folder.
+  That script runs the set's `set/build.py` (Python in your recording
+  folder, which you or your assistant write) inside Blender, bakes its light
+  with Cycles (on the GPU when there is one) and writes the set to
+  `assets/` (below). It reads and writes local files only, sends nothing
+  over the network and writes no Python bytecode; Blender itself may keep
+  its usual caches (such as compiled GPU kernels) where it always does.
+- `doctor` runs the Blender candidates above, in that order, with
+  `--version` until one answers, to show which Blender `scene assets` would
+  use. When the runtime is linked and its browser is installed, it also runs
+  the runtime's `scripts/gpu.ts`, which starts headless Chrome on
+  `about:blank` only to read the name of its WebGL renderer, and loads no
+  page.
+
 **Stores, in your project's recording folder (all gitignored by the template, except `explore/site.json`)**
 
 - `.env.local`: the test account and the optional ElevenLabs key.
@@ -146,7 +173,13 @@ your computer, only when you or your assistant run the command named.
   and prints each one. `scenes/<name>/reference/` (and
   `worlds/<world>/reference/`) holds images a set is modelled after: on
   your computer, and in your repository if you commit it; never inlined,
-  uploaded or sent anywhere.
+  uploaded or sent anywhere. `scenes/<name>/set/` (and
+  `worlds/<world>/set/`) holds a set built in Blender: its `build.py` and
+  `layout.json`. `scene assets` writes the built set to
+  `scenes/<name>/assets/` (or `worlds/<world>/assets/`): `set.glb`,
+  `lightmaps.json` and `lightmaps/*.png`, replacing the set.glb and
+  lightmaps of its last build (committed with your project if you wish, so
+  the scene renders where Blender is not installed).
 - `.explore/` (`explore`): per page the structure (controls, links,
   headings, test hooks, brand colours), the accessibility tree with control
   values and displayed data removed, localStorage, sessionStorage and cookie

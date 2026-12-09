@@ -28,7 +28,7 @@ It is app-agnostic. An app adds a **recording folder** (default
 | `blender/`                          | Python helpers for 3D sets built in Blender (`build.py` uses them), and `run.py`, which `scene assets` runs |
 | `scripts/gpu.ts`                    | The WebGL renderer of headless Chrome, for `doctor`                                                     |
 | `core/scene3d/`                     | The browser runtime of 3D scenes (three.js, camera, look, effects); see 3D scenes                       |
-| `examples/scene-3d/`                | A complete 3D scene built in code, `order-journey`, to copy into a project's `scenes/`                  |
+| `examples/scene-3d/`                | Complete 3D scenes to copy into a project's `scenes/`: `order-journey` (built in code) and `shop-floor` (a set built and baked in Blender) |
 | `scripts/explore/`                  | `explore`: read-only snapshots of the app's pages, the structure baseline and `--diff`                  |
 | `scripts/session.ts`                | `session --manual` / `--clear`: the saved sign-in session                                               |
 | `scripts/narration.ts`              | Voice-over tools: plan, generate (ElevenLabs), measure, single-take script and split                    |
@@ -330,11 +330,12 @@ for a 3D film without voice-over; that is a separate capture,
 | `assets/images/`                | Images shown in the world (a logo, photos, illustrations, surface textures), read with `imageTexture`; inlined into the bundle |
 | `reference/`                    | Images the set is modelled after (an asset sheet, concept art, photos of a real place or product): a guide for shapes, proportions, colours and props, never drawn into the frame. Never inlined into the bundle, not part of the scene's hash (changing one records nothing again) |
 | `screens/`                      | Pictures for monitors, read with `screenTexture`: captured from the app by `scene screens`, or supplied; inlined into the bundle |
-| `assets/`, `fonts/`             | Other files the scene reads, inlined into the bundle                                     |
+| `set/`                          | A set built in Blender: `build.py` and `layout.json` (see Sets built in Blender). Not inlined |
+| `assets/`, `fonts/`             | Other files the scene reads, inlined into the bundle; `scene assets` writes a Blender set's `set.glb`, `lightmaps.json` and `lightmaps/` here |
 | `scene.bundle.js`               | Built by the kit from `scene.ts` before each check, still, capture or `scene screens`; gitignored (`*.bundle.js`) |
 
 A set shared by several scenes lives in `worlds/<world>/` (`assets/`, and
-`reference/` as above). A scene names it with a string literal,
+`set/` and `reference/` as above). A scene names it with a string literal,
 `world: "<world>"`, and reads its files as `world/assets/…` (images as
 `world/assets/images/…`). The world's files are part of the scene's hash:
 changing them records every scene that uses it again.
@@ -395,6 +396,7 @@ order list), a shelf, a travelling order, tags and headlines, is in
 | `screenTexture`, `drawnScreen`                                 | A picture for `screen({ texture })`: a file in `screens/`, or a canvas drawn from t (below) |
 | `imageTexture`, `picture`                                      | A supplied image as a texture, and hung on a wall as a poster, sign or logo (below)    |
 | `keepColours(mesh, alpha?)`                                    | Shows a mesh of your own in its texture's colours, as screens and pictures are (below) |
+| `loadSet`, `parseSet`                                          | A set built in Blender: `await loadSet()` gives `{ root, anchors, nodes }` (below)      |
 | `fileBytes`, `hasFile`, `imageBitmap`, `blobUrl`               | The bundled files: `fileBytes("assets/shelf.png")`, a world's as `world/assets/…`      |
 | `mulberry32`                                                   | Seeded random numbers (also `rng(seed)` in the context)                                |
 | `LAYER_SOLID`, `LAYER_GLASS`, `LAYER_FX`                       | Layers: solids (ambient occlusion, depth of field), glass, effects (bloom)             |
@@ -430,9 +432,13 @@ proportions). The picture comes from one of three places:
   narrower than about 500 pixels); `steps` run in order before the capture:
   `{ click }` and `{ fill, value }` take a selector, `{ press }` a key,
   `{ wait }` milliseconds. Without `clip` the screen is a still,
-  `screens/<id>.png`, at device scale 2. With `clip` (seconds, up to 20) it
-  is that many seconds of the page **after** the steps, recorded with tab
-  capture and saved as `screens/<id>.webm` (VP9, 30 fps, no sound).
+  `screens/<id>.png`, at device scale 2, taken once the page has settled
+  after the steps. With `clip` (seconds, up to 20) it is that many seconds
+  of the page **after** the steps, recorded with tab capture and saved as
+  `screens/<id>.webm` (VP9, 30 fps, no sound). A clip starts as soon as the
+  steps are done (with none, once the page has loaded and settled), without
+  waiting for the page to settle again, so it shows what the steps set off;
+  end the steps with `{ wait }` to start it later.
 - **A file you supply**: put `screens/<id>.png`, `.jpg`, `.webp`, `.webm`
   or `.mp4` in the scene's folder (for a project without an app, or a
   screen the kit cannot reach).
@@ -480,10 +486,95 @@ PNG.
   proportions, colours, materials and props of the set in code. They stay
   out of the bundle and the scene's hash.
 
+**Sets built in Blender.** A set can also be modelled by a Python script
+run in Blender, with its light baked: soft daylight, bounce light and
+contact shadows that real-time light cannot give. Blender (4.2 or later) is
+optional; without it, build the set in code with the parts above.
+
+| File (in `scenes/<name>/` or `worlds/<world>/`) | What                                                                  |
+| ----------------------------------------------- | --------------------------------------------------------------------- |
+| `set/build.py`                                  | Defines `build(layout)`: models the set and returns its static groups |
+| `set/layout.json`                               | Data `build` reads (sizes, time of day, seeds); optional, default `{}` |
+| `assets/set.glb`                                | The set, written by `scene assets`                                    |
+| `assets/lightmaps.json`, `assets/lightmaps/`    | Its baked light: one PNG per static group                             |
+
+`build(layout)` models the set with the kit's helpers (`blender/common.py`:
+`box`, `cylinder`, `plane`, `mat`, `empty`, `join`; `blender/bake.py`:
+`add_sky`, `add_sun`) in the runtime's coordinates (metres, +Y up, the front
+toward +Z), and returns a list of static groups: each is one mesh made with
+`join(name, objects)` and gets one lightmap (`obj["lightmap_size"] = 2048`
+sets its size; default about 48 texels per metre). A mesh in a group keeps
+one UV map; one with two or more is refused (the lightmap becomes its
+second). `empty("anchor_<name>", at)` marks a point the scene reads by name.
+`add_sky(time)` lights the set from every side (`morning`, `noon`,
+`afternoon`, `evening`, `overcast` or `night`); `add_sun(direction, energy,
+angle=1.5)` adds direct light and shadows along `direction`, softer with a
+larger `angle` in degrees. Without either, the bake uses an afternoon sky
+and a default sun. Neither is exported: the light lives in the lightmaps.
+
+```python
+from bake import add_sky, add_sun
+from common import box, empty, join, mat, plane
+
+def build(layout):
+    add_sky("afternoon")
+    add_sun((1, -0.7, 0.25), 4.5)
+    floor = plane("floor", 8, 6, (0, 0, 0), mat("floor", "#c4b29a"), facing="+Y")
+    counter = box("counter", (2.6, 1.0, 0.7), (-1.7, 0, 0.7), mat("wood", "#a27a55"), bevel=0.01)
+    empty("anchor_counter", (-1.25, 1.0, 0.7))
+    return [join("static_shop", [floor, counter])]
+```
+
+The kit's helper folder comes first on Blender's module path: a set
+folder's own `common.py`, `bake.py` or `export.py` is never imported (give
+your own modules other names).
+
+`scene assets <name>` runs your Blender headless (`--factory-startup`: your
+preferences and add-ons are not loaded) on `scenes/<name>/set/`, or
+`worlds/<name>/set/` (`--world` when a scene and a world share the name),
+and writes `assets/`. It bakes each group with Cycles on the GPU when there
+is one (96 samples): minutes, about 2 for the `shop-floor` example on an
+Apple M1 Pro, and longer on a CPU or for a bigger set. `--no-bake` takes
+seconds to check shapes and anchors, but writes no lightmaps: the light is
+not final until you bake (a scene that adds no lights shows the set almost
+black). Blender is found through `BLENDER` (in `.env.local`; when
+set, nothing else is tried), `blender` on `PATH`, then where it installs
+(`/Applications/Blender.app` on macOS, `C:\Program Files\Blender
+Foundation\Blender <version>` on Windows, `/snap/bin`, `/usr/bin` or
+`/opt/blender` on Linux); `doctor` shows which. Runcast never downloads it.
+Commit `assets/` with the scene if you wish, so the scene renders where
+Blender is not installed; the scene is recorded again when its files
+change.
+
+In `scene.ts`, `await loadSet()` in `build()` reads the scene's `assets/`
+(a world's when the scene names one; `loadSet("scene")` for its own) and
+gives `root` (add it to the scene), `anchors` (each `anchor_<name>` as a
+point, `anchors.counter`) and `nodes` (every object by its Blender name).
+The baked light is in the set's materials, so a baked set needs no lights:
+lights you add light it a second time. Light what moves with an environment
+map instead, the baked set itself seen from the middle of the room
+(`new THREE.PMREMGenerator(renderer).fromScene(scene, 0, 0.1, 30, { position })`):
+baked surfaces take almost none of it. Nothing that moves casts a shadow on
+a baked set; lay a soft dark disc under it (the example does). A monitor
+modelled in the set shows a screen when you give its face's mesh (from
+`nodes`) `map: await screenTexture("orders")` and `keepColours(mesh)`. The
+set must be one glTF Binary (`.glb`) with its buffers and textures inside
+(one that needs an outside file is refused) and without compression: Draco,
+KTX2 and meshopt are not supported, so export without them (the kit's export
+uses none).
+
+`.kit/examples/scene-3d/shop-floor/` is a complete example: a shop with a
+counter, shelves and a doorway to a back room, lit by an afternoon sky and a
+sun through its window, and a parcel (in code) that crosses it from the
+counter to a shelf. It comes without `assets/`: copy the folder to
+`scenes/shop-floor/`, run `scene assets shop-floor`, then
+`scene check shop-floor`.
+
 **Commands** (on a 2D scene, `check` and `still` say it is one and stop):
 
 ```bash
 node tests/recording/.kit/cli.ts scene screens orders          # capture the app screens the scene lists into screens/
+node tests/recording/.kit/cli.ts scene assets orders           # build and bake its Blender set into assets/ (minutes)
 node tests/recording/.kit/cli.ts scene check orders            # the same frame three times, time per frame
 node tests/recording/.kit/cli.ts scene still orders --at 1500  # one frame: .captures/scene-orders/still-1500.png
 node tests/recording/.kit/cli.ts scene preview orders          # draft capture, beats sheet, draft MP4
