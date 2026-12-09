@@ -21,6 +21,8 @@ export const LAYER_SOLID = 0;
 export const LAYER_GLASS = 1;
 /** Effects (glows, light lines, tags): drawn like glass, and they bloom. */
 export const LAYER_FX = 2;
+/** Tags (labels.ts): drawn after the bloom, so their text stays crisp. */
+export const LAYER_LABEL = 3;
 
 /** How the picture is finished. Every field has a default (DEFAULT_LOOK). */
 export interface Look {
@@ -85,7 +87,7 @@ class SolidPass extends Pass {
   }
 }
 
-/** Draws glass and effects over the finished solids, depth-tested against the solid depth. */
+/** Draws `layers` (glass and effects; tags) over the finished solids, depth-tested against the solid depth. */
 class OverlayPass extends Pass {
   private readonly depthQuad: FullScreenQuad;
 
@@ -93,6 +95,7 @@ class OverlayPass extends Pass {
     private readonly scene: THREE.Scene,
     private readonly camera: THREE.Camera,
     depth: THREE.DepthTexture,
+    private readonly layers: ReadonlyArray<number>,
   ) {
     super();
     this.needsSwap = false;
@@ -122,8 +125,7 @@ class OverlayPass extends Pass {
     renderer.clearDepth();
     this.depthQuad.render(renderer);
     this.camera.layers.disableAll();
-    this.camera.layers.enable(LAYER_GLASS);
-    this.camera.layers.enable(LAYER_FX);
+    for (const layer of this.layers) this.camera.layers.enable(layer);
     renderer.render(this.scene, this.camera);
     this.camera.layers.mask = mask;
     renderer.autoClear = autoClear;
@@ -236,7 +238,9 @@ export function createPost(
   ao.pdNoiseTexture = seededDenoiseNoise();
   ao.pdMaterial.uniforms["tNoise"]!.value = ao.pdNoiseTexture;
   const bokeh = new BokehPass(scene, camera, { focus: 10, aperture: 0, maxblur: 0.006 });
-  const overlay = new OverlayPass(scene, camera, solid.target.depthTexture!);
+  const overlay = new OverlayPass(scene, camera, solid.target.depthTexture!, [LAYER_GLASS, LAYER_FX]);
+  // Tags after the bloom: a white title must not glow.
+  const labels = new OverlayPass(scene, camera, solid.target.depthTexture!, [LAYER_LABEL]);
   // Tight and gentle: only true emitters bloom, and not into a haze.
   const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), look.bloom, 0.3, 1.1);
   bloom.enabled = look.bloom > 0;
@@ -245,7 +249,7 @@ export function createPost(
   finish.uniforms["uGrain"]!.value = look.grain;
   finish.uniforms["uVignette"]!.value = look.vignette;
 
-  for (const pass of [solid, ao, bokeh, overlay, bloom, finish, new OutputPass()]) composer.addPass(pass);
+  for (const pass of [solid, ao, bokeh, overlay, bloom, labels, finish, new OutputPass()]) composer.addPass(pass);
 
   return {
     render(pose, frame, fade = 0) {

@@ -13,7 +13,7 @@ import { filesUnder, fileBytes, setWorldName } from "./files.ts";
 import { updateEffects } from "./fx.ts";
 import { mountHeadlines, type Headline } from "./headlines.ts";
 import { useRenderer } from "./parts.ts";
-import { createPost, DEFAULT_LOOK, LAYER_FX, LAYER_GLASS, type Look } from "./post.ts";
+import { createPost, DEFAULT_LOOK, LAYER_FX, LAYER_GLASS, LAYER_LABEL, type Look } from "./post.ts";
 import { mulberry32 } from "./rng.ts";
 import { beatProblems, cameraAt, type CameraKey } from "./timeline.ts";
 
@@ -144,6 +144,7 @@ async function createRuntime(def: Scene3d, params: URLSearchParams): Promise<(t:
   const camera = new THREE.PerspectiveCamera(40, width / height, 0.05, 900);
   camera.layers.enable(LAYER_GLASS);
   camera.layers.enable(LAYER_FX);
+  camera.layers.enable(LAYER_LABEL);
   const scene = new THREE.Scene();
   const ctx: Scene3dContext = { THREE, scene, camera, renderer, brand, size: { width, height }, rng: mulberry32 };
   useRenderer(renderer);

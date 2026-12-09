@@ -1,9 +1,10 @@
 // Tags: labels that live in the scene, text on a rounded dark panel drawn to
 // a canvas texture, turned to the camera. Drawn over everything (they are
-// read, not hidden), on LAYER_FX. The runtime turns every tag to the camera
-// on each seek; update(camera) does it for another camera.
+// read, not hidden), on LAYER_LABEL: after the bloom, so the text never
+// glows. The runtime turns every tag to the camera on each seek;
+// update(camera) does it for another camera.
 import * as THREE from "three";
-import { LAYER_FX } from "./post.ts";
+import { LAYER_LABEL } from "./post.ts";
 import type { Vec3 } from "./timeline.ts";
 
 export interface Tag {
@@ -68,7 +69,7 @@ export function tag(opts: { text: string; sub?: string; at: Vec3; height?: numbe
   material.color.setScalar(1.3);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry((height * w) / h, height), material);
   mesh.position.set(...opts.at);
-  mesh.layers.set(LAYER_FX);
+  mesh.layers.set(LAYER_LABEL);
   mesh.renderOrder = 20;
   mesh.frustumCulled = false;
   const made: Tag = { object: mesh, update: (camera) => void mesh.quaternion.copy(camera.quaternion) };
