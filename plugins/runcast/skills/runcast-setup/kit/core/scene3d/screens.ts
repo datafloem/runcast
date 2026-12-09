@@ -4,7 +4,8 @@
 // runtime calls syncScreens(t): every clip shows the frame at t and every
 // drawn screen is drawn again, so a frame depends on its time alone.
 import * as THREE from "three";
-import { blobUrl, hasFile, imageBitmap, sceneName } from "./files.ts";
+import { blobUrl, hasFile, sceneName } from "./files.ts";
+import { bitmapTexture } from "./images.ts";
 
 const IMAGES: Array<[string, string]> = [
   ["png", "image/png"],
@@ -131,13 +132,7 @@ export async function screenTexture(id: string, opts: { fps?: number } = {}): Pr
   for (const [ext] of IMAGES) {
     const file = `screens/${id}.${ext}`;
     if (!hasFile(file)) continue;
-    // three ignores flipY for an ImageBitmap: decode it bottom row first for the usual UVs.
-    const texture = new THREE.Texture(await imageBitmap(file, { imageOrientation: "flipY", premultiplyAlpha: "none" }));
-    texture.flipY = false;
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = 8;
-    texture.needsUpdate = true;
-    return texture;
+    return bitmapTexture(file);
   }
   for (const [ext, type] of VIDEOS) {
     const file = `screens/${id}.${ext}`;

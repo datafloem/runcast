@@ -116,6 +116,57 @@ export function screen(opts: { width: number; height: number; at?: Vec3; turn?: 
   return place(group, opts.at, opts.turn);
 }
 
+/**
+ * A supplied image hung as a poster, a sign or a logo on a wall: a plane
+ * `width` metres wide at the image's own proportions, facing +z before
+ * `turn`, centred on `at`. Transparent areas of a PNG stay clear. `frame`
+ * adds a thin dark frame. Get the texture from imageTexture(). The plane is
+ * `userData.plane`.
+ */
+export function picture(opts: { texture: THREE.Texture; width: number; at?: Vec3; turn?: number; frame?: boolean }): THREE.Group {
+  const image = opts.texture.image as { width?: number; height?: number } | undefined;
+  if (!image?.width || !image.height) throw new Error("picture(): the texture has no image (get it from imageTexture()).");
+  const width = opts.width;
+  const height = (width * image.height) / image.width;
+  const group = new THREE.Group();
+  // Blended, never alpha-tested: soft edges stay soft. It writes no depth, so
+  // nothing behind it is cut, and it is pulled toward the camera so it does
+  // not flicker against the wall it hangs on.
+  const material = new THREE.MeshStandardMaterial({
+    map: opts.texture,
+    roughness: 0.85,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+  plane.position.z = 0.003;
+  plane.receiveShadow = true;
+  if (opts.frame) {
+    const edge = Math.min(width, height) * 0.03;
+    // Four bars around the picture, so a transparent area shows the wall, not a backing.
+    const wood = matte("#23262b", 0.5, 0.2);
+    const bars: Array<[number, number, number, number]> = [
+      [width + 2 * edge, edge, 0, (height + edge) / 2],
+      [width + 2 * edge, edge, 0, -(height + edge) / 2],
+      [edge, height, (width + edge) / 2, 0],
+      [edge, height, -(width + edge) / 2, 0],
+    ];
+    for (const [w, h, x, y] of bars) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.006), wood);
+      bar.position.set(x, y, 0.003);
+      bar.castShadow = true;
+      bar.receiveShadow = true;
+      group.add(bar);
+    }
+  }
+  group.add(plane);
+  group.userData["plane"] = plane;
+  return place(group, opts.at, opts.turn);
+}
+
 /** A server rack of `units` (default 42) rack units, its front facing +z, with status lights. */
 export function rack(opts: { units?: number; at?: Vec3 } = {}): THREE.Group {
   const units = Math.max(1, Math.round(opts.units ?? 42));
