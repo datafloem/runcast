@@ -1,10 +1,12 @@
 // AI-designed scenes: the contract check, and the example scene in a browser.
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
 import { chromium, type Browser, type Page } from "@playwright/test";
-import { sceneBase, sceneProblems, sceneWorld } from "../core/scene.ts";
+import { sceneBase, sceneHash, sceneInputsHash, sceneProblems, sceneWorld } from "../core/scene.ts";
 
 const EXAMPLE = path.resolve(
   import.meta.dirname,
@@ -124,4 +126,32 @@ test("sceneWorld reads the world a scene names", () => {
 test("sceneBase strips a variant", () => {
   assert.equal(sceneBase("orders@headlines"), "orders");
   assert.equal(sceneBase("orders"), "orders");
+});
+
+test("reference images do not change a scene's hash", () => {
+  const project = mkdtempSync(path.join(tmpdir(), "runcast-ref-"));
+  try {
+    const put = (rel: string, text: string) => {
+      const file = path.join(project, rel);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, text);
+    };
+    const dir = path.join(project, "scenes", "orders");
+    put("scenes/orders/index.html", "<p>orders</p>");
+    const before = sceneHash(dir);
+    put("scenes/orders/reference/look.png", "png");
+    assert.equal(sceneHash(dir), before);
+    put("scenes/orders/assets/look.png", "png");
+    assert.notEqual(sceneHash(dir), before);
+
+    put("scenes/shop/scene.ts", `defineScene3d({ world: "office" })`);
+    put("worlds/office/world.ts", "export {}");
+    const inputs = sceneInputsHash(project, "shop");
+    put("worlds/office/reference/look.png", "png");
+    assert.equal(sceneInputsHash(project, "shop"), inputs);
+    put("worlds/office/assets/reference/look.png", "png");
+    assert.notEqual(sceneInputsHash(project, "shop"), inputs);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
 });

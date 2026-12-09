@@ -8,7 +8,10 @@ import { pathToFileURL } from "node:url";
 /**
  * A scene folder's content as a short hash (file names and bytes): when it
  * changes, the scene's own capture is recorded again when rendering. Built
- * bundles (`*.bundle.js`) are outputs, not inputs, and are left out.
+ * bundles (`*.bundle.js`) are outputs, not inputs, and are left out; so is
+ * the folder's top-level `reference/` (images the scene is modelled after,
+ * never loaded by it): swapping one must not invalidate a capture. A nested
+ * `assets/reference/` still counts.
  */
 export function sceneHash(dir: string): string {
   const hash = createHash("sha256");
@@ -17,6 +20,7 @@ export function sceneHash(dir: string): string {
       .sort()
       .flatMap((name) => {
         const file = path.join(folder, name);
+        if (folder === dir && name === "reference") return [];
         if (statSync(file).isDirectory()) return walk(file);
         return name.endsWith(".bundle.js") ? [] : [file];
       });
