@@ -110,6 +110,11 @@ async function hasSeek(file: string): Promise<boolean> {
   }
 }
 
+/** Whether a scene is a 3D scene, captured frame by frame: it has a scene.ts, or its page has seek(ms). */
+export async function isFrameScene(file: string): Promise<boolean> {
+  return existsSync(path.join(path.dirname(file), "scene.ts")) || (await hasSeek(file));
+}
+
 /**
  * Records the scene alone at this page size and scale: a scene with seek (a
  * 3D scene) frame by frame (frame-capture.ts), any other in a headless
@@ -122,7 +127,7 @@ export async function recordSceneCapture(
 ): Promise<SceneCaptureInfo> {
   const file = sceneFile(project.dir, name);
   if (!existsSync(file)) throw new Error(`No scene ${path.relative(process.cwd(), file)}.`);
-  if (existsSync(path.join(path.dirname(file), "scene.ts")) || (await hasSeek(file))) {
+  if (await isFrameScene(file)) {
     return recordFrameCapture(project, name, {
       viewport: options.viewport,
       format: options.format,

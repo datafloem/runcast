@@ -12,7 +12,11 @@
 //   video [args]             record, then check each take (--render: also the MP4)
 //   render [scenario]        render the last capture again; --check (a picture per step),
 //                            --draft (half size, quick), --steps a-b (only those steps)
-//   scene <cmd> <name>       a scene alone (preview: draft + beats sheet; render [--gif] [--bare])
+//   scene <cmd> <name>       a scene alone: scene preview (draft + beats sheet),
+//                            scene render [--gif] [--bare]; for 3D scenes also
+//                            scene check (same frame three times, time per frame) and
+//                            scene still --at <ms> (one frame as a PNG); 3D options:
+//                            --headlines, --allow-software (WebGL in software, slow)
 //   explore [paths]          look at the app's pages (read-only) and write .explore/
 //                            (--crawl[=depth], --mobile, --headed, --diff, --accept)
 //   session                  save the sign-in session (runs the login scenario);

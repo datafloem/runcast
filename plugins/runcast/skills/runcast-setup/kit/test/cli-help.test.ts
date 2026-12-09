@@ -12,6 +12,44 @@ test("help prints the whole header comment", () => {
   assert.match(out, /its \.kit link \(gitignored\) points at the runtime\.\s*$/);
 });
 
+test("help names the 3D scene commands", () => {
+  const out = execFileSync(process.execPath, [path.join(import.meta.dirname, "..", "cli.ts"), "help"], {
+    encoding: "utf-8",
+  });
+  assert.match(out, /scene check/);
+  assert.match(out, /scene still/);
+  assert.match(out, /--allow-software/);
+});
+
+test("scene check and still refuse a 2D scene", async () => {
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { spawnSync } = await import("node:child_process");
+  const dir = mkdtempSync(path.join(tmpdir(), "runcast-scene-cli-"));
+  try {
+    writeFileSync(
+      path.join(dir, "recording.config.ts"),
+      `export default { dir: import.meta.dirname, name: "Demo", baseURL: "http://localhost" };\n`,
+    );
+    mkdirSync(path.join(dir, "scenes", "flat"), { recursive: true });
+    writeFileSync(
+      path.join(dir, "scenes", "flat", "index.html"),
+      `<!doctype html><script>window.runcastScene = { duration: 500, beats: [{ id: "a", at: 0 }], start() {} };</script>\n`,
+    );
+    const script = path.join(import.meta.dirname, "..", "scripts", "scene.ts");
+    for (const args of [["check", "flat"], ["still", "flat", "--at", "100"]]) {
+      const run = spawnSync(process.execPath, [script, ...args], {
+        encoding: "utf-8",
+        env: { ...process.env, REC_PROJECT: dir },
+      });
+      assert.equal(run.status, 1, `${args.join(" ")}: ${run.stdout}${run.stderr}`);
+      assert.match(run.stderr, /flat is a 2D scene: check and still are for 3D scenes \(scene\.ts with seek\)\./);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("commands run through a project's .kit link find that project", async () => {
   const { mkdtempSync, mkdirSync, rmSync, symlinkSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");

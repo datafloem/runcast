@@ -23,7 +23,8 @@ It is app-agnostic. An app adds a **recording folder** (default
 | `cli.ts`                            | The one command line: `setup`, `doctor`, `test`, `rehearsal`, `video`, `render`, `scene`, `explore`, `session`, `narration`, `youtube` |
 | `core/`                             | The engine: `rec` (cursor, capture, modes), `scenario()`, project and Playwright config                 |
 | `scripts/video/`                    | Recording run (`run.ts`), renderer (`render.ts`), camera (`timeline.ts`)                                |
-| `scripts/scene.ts`                  | A scene alone: `scene preview` (draft + beats sheet) and `scene render` (MP4, GIF)                      |
+| `scripts/scene.ts`                  | A scene alone: `scene preview` (draft + beats sheet), `scene render` (MP4, GIF), and for 3D scenes `scene check` and `scene still` |
+| `core/scene3d/`                     | The browser runtime of 3D scenes (three.js, camera, look, effects); see 3D scenes                       |
 | `scripts/explore/`                  | `explore`: read-only snapshots of the app's pages, the structure baseline and `--diff`                  |
 | `scripts/session.ts`                | `session --manual` / `--clear`: the saved sign-in session                                               |
 | `scripts/narration.ts`              | Voice-over tools: plan, generate (ElevenLabs), measure, single-take script and split                    |
@@ -282,7 +283,8 @@ Add a scenario name to run one: `node tests/recording/.kit/cli.ts test login`.
      and `scene render <name> [--gif] [--bare]` (`videos/scene-<name>.mp4`, a
      960 px GIF; `--bare`: the scene alone, without the video's background
      and frame, for articles and websites). Scene and stage pages cannot
-     reach the network: the kit blocks every request they make.
+     reach the network: the kit blocks every request they make. A scene
+     with `seek(ms)` is a 3D scene, captured frame by frame (see 3D scenes).
 3. Re-render without recording again: `node tests/recording/.kit/cli.ts render <scenario>`.
    Actions the camera does not show (a vertical crop too narrow for a
    scene) are printed as "Out of frame" and listed in `render-report.json`.
@@ -301,6 +303,134 @@ While a tab is recorded you can go on using the computer: nothing of it
 reaches the video. Screen capture is different: keep other windows off
 Chrome and the mouse away from it; with several screens the window opens on
 the main one, and `REC_SCREEN` picks the screen ffmpeg records.
+
+## 3D scenes
+
+A scene whose page offers `seek(ms)` is a 3D scene: built with three.js,
+drawn by WebGL on the GPU and captured frame by frame, so every frame is
+exact however long it takes to draw. In a scenario it is a scene like any
+other (`steps.scene({ name })`), always added when rendering (`live: true`
+is refused). `steps.scene({ name, headlines: true })` shows its headlines,
+for a 3D film without voice-over; that is a separate capture,
+`.captures/scene-<name>@headlines/`.
+
+**Files** in `scenes/<name>/`:
+
+| File                            | What                                                                                     |
+| ------------------------------- | ---------------------------------------------------------------------------------------- |
+| `index.html`                    | The page: `<script src="scene.bundle.js"></script>`                                      |
+| `scene.ts`                      | The scene, with `defineScene3d` (below)                                                  |
+| `assets/`, `screens/`, `fonts/` | Files the scene reads, inlined into the bundle                                           |
+| `reference/`                    | Images the set is modelled after: never inlined into the bundle, not part of the scene's hash (changing one records nothing again) |
+| `scene.bundle.js`               | Built by the kit from `scene.ts` before each check or capture; gitignored (`*.bundle.js`) |
+
+A set shared by several scenes lives in `worlds/<world>/` (`assets/`, and
+`reference/` as above). A scene names it with a string literal,
+`world: "<world>"`, and reads its files as `world/assets/…`. The world's
+files are part of the scene's hash: changing them records every scene that
+uses it again.
+
+**The contract with `seek`.** `defineScene3d` sets
+`window.runcastScene = { duration, beats, start, seek }`: `seek(ms)` draws
+exactly the frame at `ms` and resolves when it is on screen; `start()` still
+plays the scene for a person. Each frame is a function of its time alone:
+no `Math.random`, `Date.now()` or `performance.now()` in `scene.ts` (use
+`rng(seed)` from the context, or `mulberry32`), and no state kept from one
+seek to the next. Every beat ends on a camera key with `hold: true`, so a
+longer voice line can hold the beat's last frame; the contract check names
+a beat that does not. Local files, no sound and the brand as for 2D scenes.
+The page takes `?record` (the kit drives it), `?headlines`, `?ss=<n>`
+(supersampling) and `?t=<ms>`: once a command has built the bundle,
+`scenes/<name>/index.html?t=1500` in a browser shows that frame.
+
+**The runtime.** A scene imports one module and never `three` itself
+(three.js is `THREE` there):
+
+```ts
+import { block, daylight, defineScene3d, floor, lightLine } from "../../.kit/core/scene3d/index.ts";
+
+defineScene3d({
+  duration: 6000,
+  beats: [
+    { id: "order", at: 0 },
+    { id: "shelf", at: 3000 },
+  ],
+  camera: [
+    { t: 0, pos: [4, 2, 5], look: [0, 0.5, 0], fov: 40, hold: true },
+    { t: 3000, pos: [1.6, 1.3, 2.6], look: [0, 0.4, 0], fov: 34, hold: true },
+    { t: 6000, pos: [1.2, 1.1, 2.1], look: [0, 0.4, 0], fov: 32, hold: true },
+  ],
+  build({ scene, brand }) {
+    daylight(scene);
+    scene.add(floor({ size: 20 }));
+    scene.add(block({ size: [1, 0.6, 0.8], color: brand.color, at: [0, 0.3, 0] }));
+    scene.add(lightLine({ path: [[-3, 0.05, 1], [-1, 0.05, 0.6], [0, 0.05, 0.4]], color: brand.color, from: 500, to: 2500 }).object);
+  },
+  headlines: [{ from: 0, to: 2800, title: "A new order" }],
+});
+```
+
+| Export                                                         | What                                                                                   |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `defineScene3d({ duration, beats, camera, build, update?, headlines?, world?, background?, look? })` | Sets the contract; `build(ctx)` once before the first frame, `update(t, ctx)` on every frame |
+| `THREE`                                                        | three.js                                                                               |
+| `cameraAt`, `span`                                             | Camera keys `{ t, pos, look, fov, focus?, aperture?, hold? }` on a smooth path; `span(t, a, b)` eases from 0 to 1 between two times |
+| `room`, `floor`, `block`, `desk`, `screen`, `rack`, `daylight` | A set in code and soft daylight                                                        |
+| `glowPoints`, `braid`, `arc`, `lightLine`                      | Effects, each `{ object, update }` (add `object` to the scene). `glowPoints`, `braid` and `arc` take `show: [from, to]`; `lightLine` takes `from` and `to` |
+| `tag`                                                          | A label in the scene, turned to the camera                                             |
+| `fileBytes`, `hasFile`, `imageBitmap`, `blobUrl`               | The bundled files: `fileBytes("assets/shelf.png")`, a world's as `world/assets/…`      |
+| `mulberry32`                                                   | Seeded random numbers (also `rng(seed)` in the context)                                |
+| `LAYER_SOLID`, `LAYER_GLASS`, `LAYER_FX`                       | Layers: solids (ambient occlusion, depth of field), glass, effects (bloom)             |
+
+A font in `fonts/` is loaded under its file's base name:
+`fonts/Display-Bold.woff2` is `font-family: "Display-Bold"`. `look`
+tunes the finish (exposure, ambient occlusion, depth of field from the
+camera keys, bloom, grain, vignette). Headlines (`{ from, to, title, sub? }`)
+show with `?headlines`, inside the format's safe area.
+
+**Commands** (on a 2D scene, `check` and `still` say it is one and stop):
+
+```bash
+node tests/recording/.kit/cli.ts scene check orders            # the same frame three times, time per frame
+node tests/recording/.kit/cli.ts scene still orders --at 1500  # one frame: .captures/scene-orders/still-1500.png
+node tests/recording/.kit/cli.ts scene preview orders          # draft capture, beats sheet, draft MP4
+node tests/recording/.kit/cli.ts scene render orders           # full quality: videos/scene-orders.mp4
+```
+
+- `scene check <name>` draws the frame in the middle of the longest beat
+  three times, with other frames between, and fails unless all three are
+  identical (`state leaks between frames: …`). It prints the renderer, the
+  time per frame and how long a render takes: run it first.
+- `scene still <name> --at <ms>`: one full-quality frame, for when a
+  browser cannot open the page at `?t=<ms>`. The scene's next capture
+  replaces its folder, stills included.
+- `scene preview <name>`: a draft capture (half the size and frame rate,
+  1x supersampling), then the beats sheet and the draft MP4 as for 2D.
+- `scene render <name> [--gif] [--bare]`: full quality, captured again only
+  when the scene, its world, the page size, frame scale, supersampling,
+  frame rate, headline setting or the kit's runtime changed.
+- `--headlines` (preview, render, still): the scene with its headlines, as
+  `<name>@headlines` (`.captures/scene-<name>@headlines/`,
+  `videos/scene-<name>@headlines.mp4`).
+- `--allow-software`: lets WebGL run in software for this run (see GPU).
+
+**Frames.** Every frame is drawn at the video's output size (1920×1080,
+vertical 1080×1920), whatever the page size: the device scale is set to
+reach it (`REC_FRAME_SCALE` overrides it), with 2x supersampling inside
+WebGL (`REC_FRAME_SS`; a draft uses 1x). The frame rate is the video's,
+`REC_VIDEO_FPS` (default 30); a 3D film looks smoother with
+`REC_VIDEO_FPS=60`. Each frame is screenshotted in headless Chrome and
+piped to ffmpeg (a near-lossless `capture/screen.mp4`); nothing on your
+screen is recorded.
+
+**GPU.** WebGL runs on the GPU (Metal on macOS, Direct3D 11 on Windows,
+Vulkan on Linux), and every capture prints the renderer (`WebGL: …`). A
+software renderer (SwiftShader, llvmpipe) fails the capture unless
+`--allow-software` or `REC_ALLOW_SOFTWARE=1` is given; it works, far more
+slowly. On an Apple M1 Pro a 1080p frame takes about 0.8 s at 2x
+supersampling (350 ms at 1x), so a 20 s scene at 60 fps (1200 frames)
+renders in about 16 minutes. `scene check` prints the estimate for the
+scene and computer at hand.
 
 ## Starting from a step
 
@@ -620,7 +750,10 @@ The full rules are in the `runcast-scenario` skill (`skills/runcast-scenario/SKI
 | `REC_PAGE_SIZE`                             | `1920x1080`        | Landscape page size in CSS pixels, in every mode (vertical: 540x960). Screen capture: tests take the newest landscape recording's |
 | `REC_PAGE_WIDTH`                            | —                  | Instead of `REC_PAGE_SIZE`: that width at 16:9                  |
 | `REC_SCALE`                                 | `1.5`              | Tab capture: video pixels per CSS pixel, 1 to 3 (1.5: 2880x1620 for 1920x1080; 2 for sharp vertical videos) |
-| `REC_VIDEO_FPS`, `REC_SCREEN`               | `30`, auto         | Output frame rate; screen capture: ffmpeg's screen index (macOS; Windows `ddagrab`: `0` = main screen) |
+| `REC_VIDEO_FPS`, `REC_SCREEN`               | `30`, auto         | Output frame rate (and a 3D scene's capture rate: `60` for a 3D film); screen capture: ffmpeg's screen index (macOS; Windows `ddagrab`: `0` = main screen) |
+| `REC_FRAME_SCALE`                           | output size        | 3D scenes: device scale of the frames (default: the scale that makes them 1920x1080, vertical 1080x1920; halved for a draft) |
+| `REC_FRAME_SS`                              | `2`                | 3D scenes: WebGL supersampling (a draft uses `1`)              |
+| `REC_ALLOW_SOFTWARE`                        | —                  | `1`: 3D scenes may render with software WebGL, slowly (as `--allow-software`) |
 | `REC_WIN_GRABBER`                           | auto               | Screen capture on Windows: `ddagrab` or `gdigrab`; auto tries `ddagrab` first |
 | `REC_CAPTURE_OFFSET`                        | `0,0`              | Screen capture: moves the recorded area by `x,y` screen pixels, when a window frame shifts the page |
 | `REC_CHANNEL`                               | `chrome`           | Browser: `chrome` (Google Chrome) or `chromium` (Playwright's) |

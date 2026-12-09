@@ -387,13 +387,13 @@ export async function recordFrameCapture(
  * Draws one frame three times with others in between and compares them:
  * shots at the middle of the longest beat, 0, the middle, the end, the
  * middle. Identical when the three middle frames are byte-equal; msPerFrame
- * is the mean time of the five shots.
+ * is the mean time of the five shots; duration is the scene's length (ms).
  */
 export async function checkDeterminism(
   project: ProjectConfig,
   name: string,
   opts: { viewport: { width: number; height: number }; format?: string; allowSoftware?: boolean },
-): Promise<{ at: number; identical: boolean; renderer: string; msPerFrame: number }> {
+): Promise<{ at: number; identical: boolean; renderer: string; msPerFrame: number; duration: number }> {
   const { scale, ss } = frameSettings(opts.format, opts.viewport);
   const scene = await openFrameScene(project, name, {
     viewport: opts.viewport,
@@ -417,7 +417,7 @@ export async function checkDeterminism(
     for (const ms of [at, 0, at, scene.duration, at]) shots.push(await scene.shot(ms));
     const msPerFrame = (performance.now() - started) / shots.length;
     const identical = shots[0].equals(shots[2]) && shots[0].equals(shots[4]);
-    return { at, identical, renderer: scene.renderer, msPerFrame };
+    return { at, identical, renderer: scene.renderer, msPerFrame, duration: scene.duration };
   } finally {
     await scene.close();
   }

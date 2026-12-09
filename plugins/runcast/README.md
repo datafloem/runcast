@@ -73,15 +73,19 @@ your computer, only when you or your assistant run the command named.
   and the kit records the pages you open there. As in any browser, the pages
   themselves load what they load.
 - **The kit's own local pages**, in that same browser, in video mode and
-  rehearsal (and, for scenes, `scene preview` / `scene render`, test runs,
-  and `render` when a video's scene is new or changed): the recorder (`core/recorder.html` in the runtime folder, opened as
+  rehearsal (and, for scenes, `scene preview` / `scene render` /
+  `scene check` / `scene still`, test runs, and `render` when a video's
+  scene is new or changed): the recorder (`core/recorder.html` in the runtime folder, opened as
   a `file://` page) records the app's tab and hands the video to the kit
   inside the browser; the stage (`core/stage/*.html`: a blank page, a
   file manager listing the files a step uploads, and a viewer showing a file
   the app downloaded) is a second recorded tab,
   where scenes from your recording folder (`scenes/<name>/index.html`,
   opened as `file://` pages) play too. During a take a scene is only opened
-  in an unrecorded page to read its length and beats. The kit blocks every
+  in an unrecorded page to read its length and beats. A 3D scene (one with
+  `seek`) is opened as a `file://` page in a separate headless Chrome with
+  WebGL on the GPU (in software only with `--allow-software`); its files
+  are inlined in its `scene.bundle.js`, so it fetches nothing. The kit blocks every
   network request from the stage and scene pages; the recorder loads nothing. Files a step
   uploads are read from your recording folder and handed to your app in the
   browser only; a downloaded file the scenario opens is read from where the
@@ -115,7 +119,14 @@ your computer, only when you or your assistant run the command named.
   (emptied by Playwright on every run). The browser's own temporary copy is
   deleted.
 - `scenes/<name>/`: the animated scenes your assistant writes for your
-  videos (local files only; committed with your project if you wish).
+  videos (local files only; committed with your project if you wish), and
+  `worlds/<world>/`, a 3D set several scenes share. For a 3D scene the kit
+  builds `scenes/<name>/scene.bundle.js` from its `scene.ts`, with the
+  files under its `assets/`, `screens/` and `fonts/` (and its world's
+  `assets/`) inlined (gitignored). `scenes/<name>/reference/` (and
+  `worlds/<world>/reference/`) holds images a set is modelled after: on
+  your computer, and in your repository if you commit it; never inlined,
+  uploaded or sent anywhere.
 - `.explore/` (`explore`): per page the structure (controls, links,
   headings, test hooks, brand colours), the accessibility tree with control
   values and displayed data removed, localStorage, sessionStorage and cookie
@@ -138,7 +149,11 @@ your computer, only when you or your assistant run the command named.
   alone to `.captures/scene-<name>/`, and so does `render` when a video
   shows a scene that is new or changed since its last recording (with a
   hash of the scene's files in `scene.json`); `scene render` writes
-  `videos/scene-<name>.mp4` (and `.gif`).
+  `videos/scene-<name>.mp4` (and `.gif`). A 3D scene shown with its
+  headlines is recorded to `.captures/scene-<name>@headlines/` (and
+  rendered to `videos/scene-<name>@headlines.mp4`); `scene still` writes
+  one frame to that scene's folder as `still-<ms>.png`, replaced with the
+  folder by the scene's next recording.
 
 **Records**
 
@@ -155,6 +170,10 @@ your computer, only when you or your assistant run the command named.
   limited to the page area; on Windows the page area of the main screen
   (Desktop Duplication, or GDI as a fallback). The capture stays on your computer. Fields you
   list as private are blurred in the rendered video.
+- A 3D scene (one with `seek`) is recorded frame by frame instead: each
+  frame is a screenshot of the scene page in headless Chrome, piped to
+  ffmpeg into `capture/screen.mp4`, with no sound. Nothing on your screen is
+  recorded. `scene check` draws five frames to compare them and keeps none.
 
 ## Learn more
 

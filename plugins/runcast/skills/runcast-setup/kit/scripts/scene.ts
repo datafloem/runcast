@@ -1,21 +1,35 @@
-// A scene on its own (runcast-scene skill): recorded in a headless Chrome
-// tab like a scenario, then checked or rendered.
+// A scene on its own (runcast-scene skill): recorded like a scenario (a 2D
+// scene in a headless Chrome tab, a 3D scene frame by frame), then checked or
+// rendered.
 //
 //   node <recording folder>/.kit/cli.ts scene preview <name>          draft MP4 + contact sheet of the beats
 //   node <recording folder>/.kit/cli.ts scene render <name> [--gif] [--bare]   videos/scene-<name>.mp4 (and .gif)
+//   node <recording folder>/.kit/cli.ts scene check <name>            3D: one frame drawn alike three times, time per frame
+//   node <recording folder>/.kit/cli.ts scene still <name> --at <ms>  3D: one full-quality frame as a PNG
 //
 // --bare: the scene alone, filling the frame (for articles and websites),
-// without the video's background and rounded frame.
+// without the video's background and rounded frame. --headlines: the 3D
+// scene with its headlines (captured as "<name>@headlines"). --allow-software:
+// WebGL may run in software (REC_ALLOW_SOFTWARE=1), slowly.
 //
 // The scene is <recording folder>/scenes/<name>/index.html. Its recording
 // goes to .captures/scene-<name>/ with each beat as a step, so the renderer's
 // --check (one frame per beat: its settled end) and --draft apply as they are.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { captureRootFor, kitCommand, loadProject } from "../core/project.ts";
 import { sceneFile } from "../core/scene-contract.ts";
-import { recordSceneCapture, sceneCaptureFresh } from "./video/scene-capture.ts";
+import {
+  checkDeterminism,
+  frameSettings,
+  frameTimes,
+  openFrameScene,
+  recordFrameCapture,
+  sceneCaptureRoot,
+  videoFps,
+} from "./video/frame-capture.ts";
+import { isFrameScene, recordSceneCapture, sceneCaptureFresh } from "./video/scene-capture.ts";
 /** GIF: width and frame rate. */
 const GIF_WIDTH = 960;
 const GIF_FPS = 15;
@@ -27,63 +41,148 @@ const { resolveFormat, recordsVertically, VERTICAL_PAGE } = await import("../cor
 const KIT_CMD = kitCommand(project.dir);
 
 const [command, name, ...flags] = process.argv.slice(2);
-if (!["preview", "render"].includes(command ?? "") || !name) {
+const at = atFlag(flags);
+if (!["preview", "render", "check", "still"].includes(command ?? "") || !name || (command === "still" && at === undefined)) {
   console.error(
-    `Usage: ${KIT_CMD} scene preview <name>\n       ${KIT_CMD} scene render <name> [--gif] [--bare]`,
+    [
+      `Usage: ${KIT_CMD} scene preview <name> [--headlines] [--allow-software]`,
+      `       ${KIT_CMD} scene render <name> [--gif] [--bare] [--headlines] [--allow-software]`,
+      `       ${KIT_CMD} scene check <name> [--allow-software]`,
+      `       ${KIT_CMD} scene still <name> --at <ms> [--headlines] [--allow-software]`,
+    ].join("\n"),
   );
   process.exit(1);
 }
+// The flag wins over .env.local: frame-capture.ts reads it when a capture starts.
+if (flags.includes("--allow-software")) process.env.REC_ALLOW_SOFTWARE = "1";
+const allowSoftware = process.env.REC_ALLOW_SOFTWARE === "1";
+const headlines = flags.includes("--headlines");
+/** The capture's name: the scene, or its headlines variant. */
+const target = headlines ? `${name}@headlines` : name;
 const file = sceneFile(project.dir, name);
 if (!existsSync(file)) {
   console.error(`No scene ${path.relative(process.cwd(), file)}.`);
   process.exit(1);
 }
-const root = captureRootFor(project.dir, `scene-${name}`);
+const root = captureRootFor(project.dir, `scene-${target}`);
 const captureDir = path.join(root, "capture");
+const format = resolveFormat(undefined);
+const size = recordsVertically(format) ? VERTICAL_PAGE : pageSize;
+
+/** `--at <ms>` or `--at=<ms>`: undefined when absent; exits when it is not a time. */
+function atFlag(list: Array<string>): number | undefined {
+  const i = list.findIndex((flag) => flag === "--at" || flag.startsWith("--at="));
+  if (i < 0) return undefined;
+  const value = list[i]!.startsWith("--at=") ? list[i]!.slice("--at=".length) : list[i + 1];
+  const ms = Number(value);
+  if (value === undefined || value === "" || !Number.isFinite(ms) || ms < 0) {
+    console.error(`--at takes a time in ms from the scene's start (got ${JSON.stringify(value ?? "")}).`);
+    process.exit(1);
+  }
+  return ms;
+}
+
+/** Minutes for people: one decimal below 10. */
+function minutes(ms: number): string {
+  const min = ms / 60_000;
+  return min < 10 ? String(Math.max(0.1, Math.round(min * 10) / 10)) : String(Math.round(min));
+}
 
 /** Records the scene into .captures/scene-<name>/ at the video's page size and scale. */
 async function record(): Promise<void> {
-  const format = resolveFormat(undefined);
-  const size = recordsVertically(format) ? VERTICAL_PAGE : pageSize;
-  await recordSceneCapture(project, name!, { viewport: size, scale: settings.scale, format });
+  await recordSceneCapture(project, target, { viewport: size, scale: settings.scale, format });
 }
 
 /** The recording is there, from the scene as it is now, at this page size and scale. */
 function upToDate(): boolean {
-  const format = resolveFormat(undefined);
-  const size = recordsVertically(format) ? VERTICAL_PAGE : pageSize;
-  return sceneCaptureFresh(project.dir, name!, size, settings.scale, format);
+  return sceneCaptureFresh(project.dir, target, size, settings.scale, format);
 }
 
+/** check: the same frame three times around others, and the time a frame takes. */
+async function check(): Promise<void> {
+  const result = await checkDeterminism(project, target, { viewport: size, format, allowSoftware });
+  const ms = Math.round(result.at);
+  if (result.identical) {
+    console.log(`frame ${ms} identical x3 (${result.renderer})`);
+  } else {
+    console.error(
+      `frame ${ms} differs between draws (${result.renderer}): state leaks between frames: something in scene.ts reads the clock, Math.random or keeps state between seeks.`,
+    );
+    process.exitCode = 1;
+  }
+  const fps = videoFps();
+  const frames = frameTimes(result.duration, fps).length;
+  console.log(
+    `≈ ${Math.round(result.msPerFrame)} ms per frame: this scene at ${fps} fps takes about ${minutes(frames * result.msPerFrame)} min to render`,
+  );
+}
+
+/** still: one full-quality frame at `ms` to .captures/scene-<name>/still-<ms>.png. */
+async function still(ms: number): Promise<void> {
+  const { scale, ss } = frameSettings(format, size);
+  const scene = await openFrameScene(project, target, { viewport: size, scale, ss, headlines, allowSoftware });
+  try {
+    if (ms > scene.duration) {
+      console.error(`--at ${ms} is past the scene's end (${scene.duration} ms).`);
+      process.exitCode = 1;
+      return;
+    }
+    const out = path.join(sceneCaptureRoot(project.dir, target), `still-${ms}.png`);
+    mkdirSync(path.dirname(out), { recursive: true });
+    writeFileSync(out, await scene.shot(ms));
+    console.log(`Still: ${path.relative(process.cwd(), out)}`);
+  } finally {
+    await scene.close();
+  }
+}
 
 // Errors set the exit code instead of escaping (see scripts/video/run.ts).
 try {
-  if (command === "preview" || !upToDate()) {
-    console.log(`Recording scene ${name}...`);
-    await record();
-  }
-  const { check, render } = await import("./video/render.ts");
-  if (command === "preview") {
-    const sheet = await check(captureDir);
-    const draft = await render(captureDir, { draft: true });
-    console.log(`Beats: ${path.relative(process.cwd(), sheet)}`);
-    console.log(`Draft: ${path.relative(process.cwd(), draft)}`);
+  if (command === "check" || command === "still") {
+    if (!(await isFrameScene(file))) {
+      console.error(`${name} is a 2D scene: check and still are for 3D scenes (scene.ts with seek).`);
+      process.exitCode = 1;
+    } else if (command === "check") {
+      await check();
+    } else {
+      await still(at!);
+    }
   } else {
-    const video = await render(captureDir, { bare: flags.includes("--bare") });
-    console.log(`Video: ${path.relative(process.cwd(), video)}`);
-    if (flags.includes("--gif")) {
-      const gif = video.replace(/\.mp4$/, ".gif");
-      const result = spawnSync(
-        "ffmpeg",
-        [
-          "-v", "error", "-y", "-i", video,
-          "-vf", `fps=${GIF_FPS},scale=${GIF_WIDTH}:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse`,
-          gif,
-        ],
-        { stdio: "inherit" },
-      );
-      if (result.status !== 0) throw new Error("ffmpeg could not make the GIF.");
-      console.log(`GIF: ${path.relative(process.cwd(), gif)}`);
+    if (command === "preview") {
+      console.log(`Recording scene ${target}...`);
+      // A 3D scene's preview is a draft capture: half the size and frame rate, 1x supersampling.
+      if (await isFrameScene(file)) {
+        await recordFrameCapture(project, target, { viewport: size, format, fps: videoFps(), draft: true, allowSoftware });
+      } else {
+        await record();
+      }
+    } else if (!upToDate()) {
+      console.log(`Recording scene ${target}...`);
+      await record();
+    }
+    const { check: sheet, render } = await import("./video/render.ts");
+    if (command === "preview") {
+      const beats = await sheet(captureDir);
+      const draft = await render(captureDir, { draft: true });
+      console.log(`Beats: ${path.relative(process.cwd(), beats)}`);
+      console.log(`Draft: ${path.relative(process.cwd(), draft)}`);
+    } else {
+      const video = await render(captureDir, { bare: flags.includes("--bare") });
+      console.log(`Video: ${path.relative(process.cwd(), video)}`);
+      if (flags.includes("--gif")) {
+        const gif = video.replace(/\.mp4$/, ".gif");
+        const result = spawnSync(
+          "ffmpeg",
+          [
+            "-v", "error", "-y", "-i", video,
+            "-vf", `fps=${GIF_FPS},scale=${GIF_WIDTH}:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse`,
+            gif,
+          ],
+          { stdio: "inherit" },
+        );
+        if (result.status !== 0) throw new Error("ffmpeg could not make the GIF.");
+        console.log(`GIF: ${path.relative(process.cwd(), gif)}`);
+      }
     }
   }
 } catch (error) {
