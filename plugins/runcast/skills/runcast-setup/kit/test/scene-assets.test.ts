@@ -1,8 +1,8 @@
 // scene assets: where Blender is looked for, which set a name means, and
 // (where Blender is installed) a real build of a tiny set without the bake.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -123,20 +123,33 @@ test("BLENDER set but empty counts as unset: .env.local is read", async () => {
   });
 });
 
-test("stopping scene assets stops Blender", { skip: process.platform === "win32" }, async () => {
+const KIT = path.resolve(import.meta.dirname, "..");
+const CONFIG = `export default { dir: import.meta.dirname, name: "Demo", baseURL: "http://localhost" };\n`;
+
+/** A recording folder whose .kit links a runtime made of the kit's scripts (cli.ts runs them from there). */
+function linkedProject(name: string, files: Record<string, string>): ProjectConfig {
+  const cfg = project(name, { "recording.config.ts": CONFIG, ...files });
+  const runtime = path.join(dir, `${name}-runtime`);
+  mkdirSync(runtime, { recursive: true });
+  writeFileSync(path.join(runtime, ".runtime.json"), "{}\n");
+  symlinkSync(path.join(KIT, "scripts"), path.join(runtime, "scripts"), "dir");
+  symlinkSync(path.join(KIT, "cli.ts"), path.join(runtime, "cli.ts"));
+  symlinkSync(runtime, path.join(cfg.dir, ".kit"), "dir");
+  return cfg;
+}
+
+/** Stops `scene assets` (run as `argv`) while a sleeping Blender stand-in builds; the stand-in must go too. */
+async function stopsBlender(name: string, argv: (cfg: ProjectConfig) => Array<string>): Promise<void> {
   // A Blender stand-in: answers --version, then sleeps on the build (its pid in a file).
-  const pidFile = path.join(dir, "fake-blender.pid");
-  const fake = path.join(dir, "fake-blender.sh");
+  const pidFile = path.join(dir, `${name}.pid`);
+  const fake = path.join(dir, `${name}-blender.sh`);
   writeFileSync(
     fake,
     `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "Blender 9.9"; exit 0; fi\necho $$ > "${pidFile}"\nexec sleep 60\n`,
     { mode: 0o755 },
   );
-  const cfg = project("stopped", {
-    "recording.config.ts": `export default { dir: import.meta.dirname, name: "Demo", baseURL: "http://localhost" };\n`,
-    "scenes/shop/set/build.py": BUILD,
-  });
-  const child = spawn(process.execPath, [path.join(import.meta.dirname, "..", "scripts", "scene.ts"), "assets", "shop"], {
+  const cfg = linkedProject(name, { "scenes/shop/set/build.py": BUILD });
+  const child = spawn(process.execPath, argv(cfg), {
     env: { ...process.env, REC_PROJECT: cfg.dir, BLENDER: fake },
     stdio: "ignore",
   });
@@ -148,9 +161,10 @@ test("stopping scene assets stops Blender", { skip: process.platform === "win32"
     }
     return ok();
   };
+  let pid = 0;
   try {
     assert.ok(await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf-8").trim() !== "", 20_000), "the stand-in started");
-    const pid = Number(readFileSync(pidFile, "utf-8").trim());
+    pid = Number(readFileSync(pidFile, "utf-8").trim());
     child.kill("SIGTERM");
     assert.equal(await exited, 143);
     const alive = () => {
@@ -164,7 +178,31 @@ test("stopping scene assets stops Blender", { skip: process.platform === "win32"
     assert.ok(await until(() => !alive(), 5_000), `Blender (pid ${pid}) still runs after scene assets was stopped`);
   } finally {
     child.kill("SIGKILL");
+    if (pid) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Gone, as it should be.
+      }
+    }
   }
+}
+
+test("stopping scene assets stops Blender", { skip: process.platform === "win32" }, async () => {
+  await stopsBlender("stopped", () => [path.join(KIT, "scripts", "scene.ts"), "assets", "shop"]);
+});
+
+test("stopping the kit's command line stops scene assets and Blender", { skip: process.platform === "win32" }, async () => {
+  await stopsBlender("stopped-cli", (cfg) => [path.join(cfg.dir, ".kit", "cli.ts"), "scene", "assets", "shop"]);
+});
+
+test("the command line passes a command's exit code through", { skip: process.platform === "win32" }, () => {
+  const cfg = linkedProject("exit-code", {});
+  const run = spawnSync(process.execPath, [path.join(cfg.dir, ".kit", "cli.ts"), "scene", "assets", "nope"], {
+    encoding: "utf-8",
+  });
+  assert.equal(run.status, 1, `${run.stdout}${run.stderr}`);
+  assert.match(run.stderr, /No set to build: .*scenes\/nope\/set\/build\.py/);
 });
 
 test("scene assets builds a world's set into worlds/<name>/assets/", { skip: !blender }, async () => {

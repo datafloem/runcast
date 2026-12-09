@@ -33,7 +33,7 @@
 // recording folder; its .kit link (gitignored) points at the runtime.
 //
 // Plain Node 22.18+, no dependencies.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -51,8 +51,9 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { constants, homedir } from "node:os";
 import path from "node:path";
+import { isatty } from "node:tty";
 import { parseEnv } from "node:util";
 import { pruneRuntimes, registerLink } from "./core/runtimes.ts";
 import { findBlender } from "./scripts/scene-assets.ts";
@@ -472,7 +473,7 @@ function requireRuntime(): string {
   return runtime;
 }
 
-function playwright(mode: "test" | "rehearsal", extra: Array<string>): never {
+function playwright(mode: "test" | "rehearsal", extra: Array<string>): void {
   const runtime = requireRuntime();
   const cli = path.join(
     runtime,
@@ -487,9 +488,11 @@ function playwright(mode: "test" | "rehearsal", extra: Array<string>): never {
 }
 
 /** The saved session: the login scenario saves it, or a person signs in (--manual). */
-function session(): never {
-  if (passThrough.includes("--manual") || passThrough.includes("--clear"))
+function session(): void {
+  if (passThrough.includes("--manual") || passThrough.includes("--clear")) {
     script(["scripts", "session.ts"], passThrough);
+    return;
+  }
   if (!existsSync(path.join(projectDir, "scenarios", "login.spec.ts")))
     fail(
       `No login scenario: sign in by hand with \`node ${path.join(rel(projectDir), ".kit", "cli.ts")} session --manual\`.`,
@@ -502,21 +505,43 @@ function session(): never {
   playwright("test", ["/scenarios/login\\.spec\\.ts$", ...passThrough]);
 }
 
-function script(parts: Array<string>, extra: Array<string>): never {
+function script(parts: Array<string>, extra: Array<string>): void {
   const runtime = requireRuntime();
   run(process.execPath, [path.join(runtime, ...parts), ...extra], {});
 }
 
+/**
+ * Runs a command and exits with its exit code (128 + the signal's number when
+ * a signal ended it: 130, 143). It is the last thing a command does: the
+ * caller returns right after. SIGTERM, and SIGINT when it did not come from
+ * the terminal, are passed on, so stopping this process (an agent harness,
+ * CI, `kill <pid>`) stops the command and what it runs (Blender, Chrome).
+ * A Ctrl-C in the terminal already reaches the command (same process group):
+ * passing it on again would make Playwright quit without cleaning up. On
+ * Windows, where signals do not apply, the command is killed if this
+ * process exits first.
+ */
 function run(
   file: string,
   argv: Array<string>,
   env: Record<string, string>,
-): never {
-  const result = spawnSync(file, argv, {
+): void {
+  const child = spawn(file, argv, {
     stdio: "inherit",
     env: { ...process.env, REC_PROJECT: projectDir, ...env },
   });
-  process.exit(result.status ?? 1);
+  const terminal = isatty(0);
+  process.on("SIGINT", () => {
+    if (!terminal) child.kill("SIGINT");
+  });
+  process.on("SIGTERM", () => child.kill("SIGTERM"));
+  process.on("exit", () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  });
+  child.on("error", (error) => fail(error.message));
+  child.on("exit", (code, signal) =>
+    process.exit(code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1)),
+  );
 }
 
 // --- helpers -----------------------------------------------------------------------
