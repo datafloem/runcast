@@ -51,7 +51,7 @@ defineScene3d({
     }
   },
   update(t) {
-    // Each block comes up through the floor and stops; by 2.8 s all stand still.
+    // Each block comes up through the floor and stops; by 2.55 s all stand still.
     for (const { mesh, height, from, to } of blocks) {
       mesh.position.y = height / 2 - (1 - span(t, from, to)) * (height + 0.05);
     }

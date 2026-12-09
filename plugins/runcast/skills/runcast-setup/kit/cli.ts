@@ -243,7 +243,7 @@ function scaffold(runtime: string): void {
     mkdirSync(path.dirname(target), { recursive: true });
     const text = readFileSync(file, "utf-8").replace(
       /\{\{([A-Z_]+)\}\}/g,
-      (match: string, key: string) => values[key] ?? match,
+      (match: string, key: string) => (key in values ? escapeFor(target, values[key]!) : match),
     );
     writeFileSync(target, text);
     console.log(`  created  ${rel(target)}`);
@@ -258,6 +258,19 @@ function scaffold(runtime: string): void {
   if (left.length > 0) {
     console.log(`  note     a project with no app has no sign-in: delete ${left.map(rel).join(", ")}`);
   }
+}
+
+/**
+ * A template value as it may stand in `file`: escaped for a double-quoted
+ * string in .ts files (where the templates put it), for HTML in .html files,
+ * as is elsewhere. So `--name 'The "Box" Co'` writes code that compiles.
+ */
+function escapeFor(file: string, value: string): string {
+  if (file.endsWith(".ts")) return JSON.stringify(value).slice(1, -1);
+  if (file.endsWith(".html")) {
+    return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  return value;
 }
 
 /**

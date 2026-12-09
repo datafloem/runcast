@@ -2,7 +2,8 @@
 // app. Slow: setup builds a runtime in a temporary REC_KIT_HOME (one npm ci).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -80,6 +81,40 @@ test("setup --no-app over an app project is refused without --force, and replace
     assert.doesNotMatch(readFileSync(path.join(folder, "recording.config.ts"), "utf-8"), /baseURL/);
     assert.ok(existsSync(path.join(folder, "scenes", "opening", "scene.ts")));
     assert.match(forced.stdout, /has no sign-in: delete tests\/recording\/scenarios\/login\.spec\.ts/);
+  } finally {
+    rmSync(other, { recursive: true, force: true });
+  }
+});
+
+/** Every file setup wrote in a recording folder (not the .kit link). */
+function written(folder: string): Array<string> {
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name === ".kit") return [];
+    const file = path.join(folder, entry.name);
+    return entry.isDirectory() ? written(file) : [file];
+  });
+}
+
+test("a product name with quotes is written as code that compiles, and no placeholder is left", () => {
+  const other = mkdtempSync(path.join(tmpdir(), "runcast-no-app-name-"));
+  const folder = path.join(other, "tests", "recording");
+  try {
+    const result = spawnSync(process.execPath, [CLI, "setup", "--no-app", "--name", `The "Box" <Co>`], {
+      cwd: other,
+      encoding: "utf-8",
+      env: env(),
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(readFileSync(path.join(folder, "scenarios", "film.spec.ts"), "utf-8"), /title: "The \\"Box\\" <Co>"/);
+    assert.match(readFileSync(path.join(folder, "scenes", "opening", "scene.ts"), "utf-8"), /title: "The \\"Box\\" <Co>"/);
+    assert.match(readFileSync(path.join(folder, "recording.config.ts"), "utf-8"), /name: "The \\"Box\\" <Co>"/);
+    assert.match(readFileSync(path.join(folder, "scenes", "opening", "index.html"), "utf-8"), /<title>The &quot;Box&quot; &lt;Co&gt;: opening<\/title>/);
+    for (const file of [...written(folder), ...written(dir)]) {
+      const text = readFileSync(file, "utf-8");
+      assert.doesNotMatch(text, /\{\{[A-Z_]+\}\}/, file);
+      // Parses as TypeScript (a quote left unescaped would end a string early).
+      if (file.endsWith(".ts")) assert.doesNotThrow(() => stripTypeScriptTypes(text), file);
+    }
   } finally {
     rmSync(other, { recursive: true, force: true });
   }
