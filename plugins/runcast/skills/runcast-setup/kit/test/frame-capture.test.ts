@@ -1,8 +1,71 @@
-// Output size, frame scale and the pure helpers of a frame-stepped capture.
+// Output size, frame scale and the pure helpers of a frame-stepped capture;
+// then a 3D scene captured frame by frame in a browser (software WebGL allowed).
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { chromium } from "@playwright/test";
 import { frameScale, outputSize } from "../core/format.ts";
-import { frameCaptureFiles, frameTimes, gpuArgs, isSoftwareRenderer } from "../scripts/video/frame-capture.ts";
+import type { ProjectConfig } from "../core/project.ts";
+import { captureChannel } from "../core/tab-capture.ts";
+import {
+  checkDeterminism,
+  frameCaptureFiles,
+  frameTimes,
+  gpuArgs,
+  isSoftwareRenderer,
+  webglRenderer,
+} from "../scripts/video/frame-capture.ts";
+import { recordSceneCapture, sceneCaptureFresh } from "../scripts/video/scene-capture.ts";
+
+const kitDir = path.resolve(import.meta.dirname, "..");
+const fixtures = path.join(import.meta.dirname, "scene3d");
+const SETTINGS = ["REC_ALLOW_SOFTWARE", "REC_FRAME_SCALE", "REC_FRAME_SS", "REC_VIDEO_FPS"] as const;
+const saved = Object.fromEntries(SETTINGS.map((key) => [key, process.env[key]]));
+let project: ProjectConfig;
+let onSoftwareRenderer = false;
+
+/** Frames in a video file, counted by decoding it. */
+function probeFrames(file: string): number {
+  const out = execFileSync(
+    "ffprobe",
+    ["-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", file],
+    { encoding: "utf-8" },
+  );
+  return Number(out.trim());
+}
+
+before(async () => {
+  process.env.REC_ALLOW_SOFTWARE = "1";
+  process.env.REC_FRAME_SCALE = "1";
+  process.env.REC_FRAME_SS = "1";
+  const dir = mkdtempSync(path.join(tmpdir(), "runcast-frames-"));
+  writeFileSync(
+    path.join(dir, "recording.config.ts"),
+    `export default { dir: import.meta.dirname, name: "Demo", baseURL: "http://localhost" };\n`,
+  );
+  symlinkSync(kitDir, path.join(dir, ".kit"), process.platform === "win32" ? "junction" : "dir");
+  mkdirSync(path.join(dir, "scenes"));
+  cpSync(path.join(fixtures, "fixture"), path.join(dir, "scenes", "tiny"), { recursive: true });
+  cpSync(path.join(fixtures, "fails-midway"), path.join(dir, "scenes", "fails-midway"), { recursive: true });
+  project = { dir, name: "Demo", baseURL: "http://localhost" };
+  // What WebGL runs on in a headless page with the capture's GPU flags, software not allowed.
+  const browser = await chromium.launch({ channel: captureChannel(), headless: true, args: gpuArgs(process.platform, false) });
+  try {
+    onSoftwareRenderer = isSoftwareRenderer(await webglRenderer(await browser.newPage()));
+  } finally {
+    await browser.close();
+  }
+});
+after(() => {
+  for (const key of SETTINGS) {
+    if (saved[key] === undefined) delete process.env[key];
+    else process.env[key] = saved[key];
+  }
+  if (project) rmSync(project.dir, { recursive: true, force: true });
+});
 
 test("frames are made at the output size, never below the page", () => {
   assert.deepEqual(outputSize("vertical"), { width: 1080, height: 1920 });
@@ -40,4 +103,38 @@ test("a frame capture writes what the renderer reads for a scene", () => {
   assert.deepEqual(steps.steps.map((s) => [s.id, s.startMs]), [["counter", 400], ["shelf", 5400]]);
   assert.equal(info.startMs, 400);
   assert.equal(info.frames?.fps, 60);
+});
+
+test("a seek scene is captured frame by frame into the usual files", async () => {
+  process.env.REC_VIDEO_FPS = "10";
+  const info = await recordSceneCapture(project, "tiny", { viewport: { width: 320, height: 180 }, scale: 1.5, format: "landscape" });
+  const root = path.join(project.dir, ".captures", "scene-tiny");
+  assert.equal(info.frames?.fps, 10);
+  assert.ok(existsSync(path.join(root, "capture", "screen.mp4")));
+  assert.equal(probeFrames(path.join(root, "capture", "screen.mp4")), 11 + 2 * 4); // frames + two leads at 10 fps
+  assert.ok(sceneCaptureFresh(project.dir, "tiny", { width: 320, height: 180 }, 1.5));
+  process.env.REC_VIDEO_FPS = "30";
+  assert.ok(!sceneCaptureFresh(project.dir, "tiny", { width: 320, height: 180 }, 1.5)); // another frame rate
+});
+
+// Read in before(), so the skip is decided in the test (a skip option is read when the file loads).
+test("software WebGL fails without the flag and names it", async (t) => {
+  if (!onSoftwareRenderer) return t.skip("WebGL runs on the GPU here");
+  delete process.env.REC_ALLOW_SOFTWARE;
+  try {
+    await assert.rejects(recordSceneCapture(project, "tiny", { viewport: { width: 320, height: 180 }, scale: 1 }), /--allow-software/);
+  } finally {
+    process.env.REC_ALLOW_SOFTWARE = "1";
+  }
+});
+
+test("a failed capture leaves nothing that looks fresh", async () => {
+  // the "fails-midway" fixture's seek throws past half its duration
+  await assert.rejects(recordSceneCapture(project, "fails-midway", { viewport: { width: 320, height: 180 }, scale: 1 }));
+  assert.ok(!existsSync(path.join(project.dir, ".captures", "scene-fails-midway", "scene.json")));
+});
+
+test("the same frame is drawn three times identically", async () => {
+  const result = await checkDeterminism(project, "tiny", { viewport: { width: 320, height: 180 }, allowSoftware: true });
+  assert.ok(result.identical, `frame ${result.at} differs`);
 });

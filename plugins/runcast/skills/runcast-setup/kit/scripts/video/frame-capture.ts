@@ -1,10 +1,29 @@
-// Helpers of a frame-stepped capture of a 3D scene: GPU flags, frame times and
-// the files the renderer reads. Imported by scene-capture.ts, which scripts/
-// load after .env.local: nothing here may import core/mode.ts.
-import { existsSync, readFileSync } from "node:fs";
+// The frame-stepped capture of a 3D scene (one with seek): GPU flags, frame
+// times, the page that draws each frame, the capture itself and the files the
+// renderer reads. Imported by scene-capture.ts, which scripts/ load after
+// .env.local: nothing here may import core/mode.ts. esbuild (scene3d-build.ts)
+// is imported only when a frame scene opens, so 2D scenes never load it.
+import { spawn, type ChildProcessByStdio } from "node:child_process";
+import { once } from "node:events";
+import type { Readable, Writable } from "node:stream";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { chromium, type Page } from "@playwright/test";
 import type { CaptureFile } from "../../core/capture-log.ts";
+import { frameScale, resolveFormat } from "../../core/format.ts";
+import { captureRootFor, type ProjectConfig } from "../../core/project.ts";
+import { brandStyle, sceneFile, sceneInputsHash, sceneProblems } from "../../core/scene-contract.ts";
+import { blockNetwork, captureChannel } from "../../core/tab-capture.ts";
 import type { SceneCaptureInfo } from "./scene-capture.ts";
+
+/** A progress line every this many frames. */
+const PROGRESS_EVERY = 30;
+
+/** A scene's own capture folder: .captures/scene-<name>/ (name with its variant, e.g. "orders@headlines"). */
+export function sceneCaptureRoot(projectDir: string, name: string): string {
+  return captureRootFor(projectDir, `scene-${name}`);
+}
 
 /** Still frame before the scene starts and after it ends, as in the tab capture of a scene. */
 export const LEAD_MS = 400;
@@ -115,4 +134,273 @@ export function kitId(): string {
     if (id) return id;
   }
   return (JSON.parse(readFileSync(path.join(kit, "package.json"), "utf-8")) as { version: string }).version;
+}
+
+/** The frame rate of a frame capture: the video's (REC_VIDEO_FPS, default 30). */
+export function videoFps(): number {
+  return Number(process.env.REC_VIDEO_FPS ?? 30);
+}
+
+/** A number setting above 0, or undefined when it is not set. */
+function positiveSetting(key: string): number | undefined {
+  const value = process.env[key];
+  if (value === undefined || value === "") return undefined;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) throw new Error(`${key} must be a number above 0 (got "${value}").`);
+  return number;
+}
+
+/**
+ * The device scale and WebGL supersampling a 3D scene's frames are made
+ * with: REC_FRAME_SCALE, else the scale that makes the frames the output
+ * size (halved for a draft); REC_FRAME_SS, else 2 (1 for a draft).
+ */
+export function frameSettings(
+  format: string | undefined,
+  viewport: { width: number; height: number },
+  draft = false,
+): { scale: number; ss: number } {
+  const scale = positiveSetting("REC_FRAME_SCALE") ?? frameScale(resolveFormat(format), viewport) / (draft ? 2 : 1);
+  const ss = positiveSetting("REC_FRAME_SS") ?? (draft ? 1 : 2);
+  return { scale, ss };
+}
+
+/** The WebGL renderer's name in this page ("none" without WebGL 2). */
+export function webglRenderer(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return "none";
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return name;
+  });
+}
+
+/** A 3D scene open in a headless page, ready to draw any instant. */
+export interface FrameScene {
+  /** The WebGL renderer's name. */
+  renderer: string;
+  duration: number;
+  beats: Array<{ id: string; at: number }>;
+  /** Draws the scene at `ms` and returns the page as a PNG. */
+  shot(ms: number): Promise<Buffer>;
+  close(): Promise<void>;
+}
+
+/**
+ * Opens a scene with seek for frame-by-frame drawing: builds its scene.ts,
+ * opens it in headless Chrome with WebGL on the GPU, checks the contract and
+ * the renderer (software only when allowed) and prints the renderer's name.
+ */
+export async function openFrameScene(
+  project: ProjectConfig,
+  name: string,
+  opts: {
+    viewport: { width: number; height: number };
+    scale: number;
+    ss: number;
+    headlines: boolean;
+    allowSoftware: boolean;
+  },
+): Promise<FrameScene> {
+  const file = sceneFile(project.dir, name);
+  if (!existsSync(file)) throw new Error(`No scene ${path.relative(process.cwd(), file)}.`);
+  const { buildScene } = await import("../../core/scene3d-build.ts");
+  await buildScene(project.dir, name);
+  const browser = await chromium.launch({
+    channel: captureChannel(),
+    headless: true,
+    args: gpuArgs(process.platform, opts.allowSoftware),
+  });
+  try {
+    const context = await browser.newContext({
+      viewport: { width: Math.round(opts.viewport.width), height: Math.round(opts.viewport.height) },
+      deviceScaleFactor: opts.scale,
+      colorScheme: project.colorScheme,
+      locale: project.locale ?? "en-US",
+    });
+    const page = await context.newPage();
+    await blockNetwork(page);
+    await page.goto(`${pathToFileURL(file).href}?record&ss=${opts.ss}${opts.headlines ? "&headlines" : ""}`);
+    const declared = await page.evaluateHandle(() => (window as unknown as { runcastScene?: unknown }).runcastScene);
+    const problems = await page.evaluate(sceneProblems, declared);
+    if (problems.length === 0 && !(await page.evaluate((scene) => typeof (scene as { seek?: unknown }).seek === "function", declared))) {
+      problems.push("seek(ms) is missing: the kit calls it to draw each frame.");
+    }
+    if (problems.length > 0) {
+      throw new Error(`${path.relative(process.cwd(), file)} does not keep the scene contract:\n- ${problems.join("\n- ")}`);
+    }
+    await page.addStyleTag({ content: brandStyle(project.brand, project.dir) });
+    const renderer = await webglRenderer(page);
+    console.log(`WebGL: ${renderer}`);
+    if (isSoftwareRenderer(renderer) && !opts.allowSoftware) {
+      throw new Error(
+        `WebGL runs in software here (${renderer}). Use a computer with a GPU, or pass --allow-software (REC_ALLOW_SOFTWARE=1) to render anyway, slowly.`,
+      );
+    }
+    const { duration, beats } = await page.evaluate(() => {
+      const s = (window as unknown as {
+        runcastScene: { duration: number; beats: Array<{ id: string; at: number }> };
+      }).runcastScene;
+      return { duration: s.duration, beats: s.beats.map((b) => ({ id: b.id, at: b.at })) };
+    });
+    return {
+      renderer,
+      duration,
+      beats,
+      async shot(ms) {
+        await page.evaluate(
+          (t) => (window as unknown as { runcastScene: { seek(ms: number): Promise<void> } }).runcastScene.seek(t),
+          ms,
+        );
+        return page.screenshot({ type: "png" });
+      },
+      close: () => browser.close(),
+    };
+  } catch (error) {
+    await browser.close();
+    throw error;
+  }
+}
+
+/**
+ * Captures a scene with seek frame by frame into .captures/scene-<name>/:
+ * every frame drawn, screenshotted and piped to ffmpeg (capture/screen.mp4,
+ * near-lossless), the first and last frames held for LEAD_MS, then the files
+ * a tab capture of a scene writes. scene.json is written last: a capture that
+ * fails leaves none. `name` may carry "@headlines".
+ */
+export async function recordFrameCapture(
+  project: ProjectConfig,
+  name: string,
+  opts: {
+    viewport: { width: number; height: number };
+    format?: string;
+    fps: number;
+    draft?: boolean;
+    allowSoftware?: boolean;
+  },
+): Promise<SceneCaptureInfo> {
+  const draft = opts.draft ?? false;
+  const fps = draft ? opts.fps / 2 : opts.fps;
+  const { scale, ss } = frameSettings(opts.format, opts.viewport, draft);
+  const headlines = name.endsWith("@headlines");
+  const root = sceneCaptureRoot(project.dir, name);
+  const captureDir = path.join(root, "capture");
+  rmSync(root, { recursive: true, force: true });
+  const scene = await openFrameScene(project, name, {
+    viewport: opts.viewport,
+    scale,
+    ss,
+    headlines,
+    allowSoftware: opts.allowSoftware ?? false,
+  });
+  let encoder: ChildProcessByStdio<Writable, null, Readable> | undefined;
+  try {
+    mkdirSync(captureDir, { recursive: true });
+    const ffmpeg = spawn(
+      "ffmpeg",
+      [
+        "-v", "error", "-y",
+        "-f", "image2pipe", "-framerate", String(fps), "-i", "-",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "6", "-pix_fmt", "yuv444p",
+        path.join(captureDir, "screen.mp4"),
+      ],
+      { stdio: ["pipe", "ignore", "pipe"] },
+    );
+    encoder = ffmpeg;
+    let stderr = "";
+    ffmpeg.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    // A write after ffmpeg has gone fails here, and the exit below says why.
+    ffmpeg.stdin.on("error", () => {});
+    const finished = new Promise<void>((resolve, reject) => {
+      ffmpeg.on("error", (error) => reject(new Error(`ffmpeg could not start (is it installed?): ${error.message}`)));
+      ffmpeg.on("close", (code) =>
+        code === 0 ? resolve() : reject(new Error(`ffmpeg could not encode the scene's frames:\n${stderr.trim()}`)),
+      );
+    });
+    finished.catch(() => {});
+    const write = async (png: Buffer) => {
+      if (ffmpeg.exitCode !== null) await finished;
+      if (!ffmpeg.stdin.write(png)) await Promise.race([once(ffmpeg.stdin, "drain"), finished]);
+    };
+
+    const times = frameTimes(scene.duration, fps);
+    const lead = Math.round((LEAD_MS * fps) / 1000);
+    const started = performance.now();
+    for (let i = 0; i < times.length; i++) {
+      const png = await scene.shot(times[i]);
+      const copies = 1 + (i === 0 ? lead : 0) + (i === times.length - 1 ? lead : 0);
+      for (let copy = 0; copy < copies; copy++) await write(png);
+      const done = i + 1;
+      if (done % PROGRESS_EVERY === 0 && done < times.length) {
+        const elapsed = (performance.now() - started) / 1000;
+        const remaining = (elapsed / done) * (times.length - done);
+        console.log(`  ${done}/${times.length} frames, ${Math.round(elapsed)} s, about ${Math.round(remaining)} s left`);
+      }
+    }
+    ffmpeg.stdin.end();
+    await finished;
+
+    const { events, steps, info } = frameCaptureFiles({
+      name,
+      duration: scene.duration,
+      beats: scene.beats,
+      viewport: opts.viewport,
+      scale,
+      format: opts.format,
+      hash: sceneInputsHash(project.dir, name),
+      frames: { fps, ss, draft, headlines, kit: kitId(), renderer: scene.renderer },
+    });
+    writeFileSync(path.join(captureDir, "events.json"), JSON.stringify(events));
+    writeFileSync(path.join(root, "steps.json"), JSON.stringify(steps, null, 2));
+    writeFileSync(path.join(root, "scene.json"), JSON.stringify(info, null, 2));
+    return info;
+  } catch (error) {
+    encoder?.kill("SIGKILL");
+    throw error;
+  } finally {
+    await scene.close();
+  }
+}
+
+/**
+ * Draws one frame three times with others in between and compares them:
+ * shots at the middle of the longest beat, 0, the middle, the end, the
+ * middle. Identical when the three middle frames are byte-equal; msPerFrame
+ * is the mean time of the five shots.
+ */
+export async function checkDeterminism(
+  project: ProjectConfig,
+  name: string,
+  opts: { viewport: { width: number; height: number }; format?: string; allowSoftware?: boolean },
+): Promise<{ at: number; identical: boolean; renderer: string; msPerFrame: number }> {
+  const { scale, ss } = frameSettings(opts.format, opts.viewport);
+  const scene = await openFrameScene(project, name, {
+    viewport: opts.viewport,
+    scale,
+    ss,
+    headlines: name.endsWith("@headlines"),
+    allowSoftware: opts.allowSoftware ?? false,
+  });
+  try {
+    let at = scene.duration / 2;
+    let longest = -1;
+    scene.beats.forEach((beat, i) => {
+      const end = scene.beats[i + 1]?.at ?? scene.duration;
+      if (end - beat.at > longest) {
+        longest = end - beat.at;
+        at = beat.at + (end - beat.at) / 2;
+      }
+    });
+    const shots: Array<Buffer> = [];
+    const started = performance.now();
+    for (const ms of [at, 0, at, scene.duration, at]) shots.push(await scene.shot(ms));
+    const msPerFrame = (performance.now() - started) / shots.length;
+    const identical = shots[0].equals(shots[2]) && shots[0].equals(shots[4]);
+    return { at, identical, renderer: scene.renderer, msPerFrame };
+  } finally {
+    await scene.close();
+  }
 }

@@ -52,7 +52,7 @@ async function record(): Promise<void> {
 function upToDate(): boolean {
   const format = resolveFormat(undefined);
   const size = recordsVertically(format) ? VERTICAL_PAGE : pageSize;
-  return sceneCaptureFresh(project.dir, name!, size, settings.scale);
+  return sceneCaptureFresh(project.dir, name!, size, settings.scale, format);
 }
 
 

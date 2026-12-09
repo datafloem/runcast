@@ -261,9 +261,13 @@ async function prepare(
   if (loaded.scenes?.length) {
     const current = new Map<string, SceneNow>();
     for (const name of new Set(loaded.scenes.map((s) => s.name))) {
-      if (!sceneCaptureFresh(RECORDING_DIR, name, loaded.viewport, loaded.scale)) {
+      if (!sceneCaptureFresh(RECORDING_DIR, name, loaded.viewport, loaded.scale, stepsData?.format)) {
         console.log(`Recording scene ${name} (new or changed)...`);
-        await recordSceneCapture(project, name, { viewport: loaded.viewport, scale: loaded.scale });
+        await recordSceneCapture(project, name, {
+          viewport: loaded.viewport,
+          scale: loaded.scale,
+          format: stepsData?.format,
+        });
       }
       const info = readSceneCapture(RECORDING_DIR, name)!;
       const sceneDir = path.join(sceneCaptureRoot(RECORDING_DIR, name), "capture");
