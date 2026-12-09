@@ -82,6 +82,7 @@ test("frames are made at the output size, never below the page", () => {
 test("software WebGL is recognised and allowed only on request", () => {
   assert.ok(isSoftwareRenderer("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)"));
   assert.ok(isSoftwareRenderer("llvmpipe (LLVM 17.0.6, 256 bits)"));
+  assert.ok(!isSoftwareRenderer("none"));
   assert.ok(!isSoftwareRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"));
   assert.ok(gpuArgs("darwin", false).includes("--use-angle=metal"));
   assert.ok(!gpuArgs("linux", false).includes("--enable-unsafe-swiftshader"));
@@ -161,6 +162,22 @@ test("at 24 fps the scene starts on the frame the capture files name", async () 
   assert.ok(Math.abs(events.durationMs - ((frames - 1) * 1000) / 24) < 1e-6); // the last frame's time
 });
 
+test("a draft capture is never fresh", () => {
+  // Reuses the 24 fps capture of "tiny" above: the same file marked as a draft.
+  const view = { width: 320, height: 180 };
+  const file = path.join(project.dir, ".captures", "scene-tiny", "scene.json");
+  const original = readFileSync(file, "utf-8");
+  assert.ok(sceneCaptureFresh(project.dir, "tiny", view, 1), "the full capture is fresh");
+  const info = JSON.parse(original) as { frames: { draft: boolean } };
+  info.frames.draft = true;
+  writeFileSync(file, JSON.stringify(info));
+  try {
+    assert.ok(!sceneCaptureFresh(project.dir, "tiny", view, 1));
+  } finally {
+    writeFileSync(file, original);
+  }
+});
+
 // Read in before(), so the skip is decided in the test (a skip option is read when the file loads).
 test("software WebGL fails without the flag and names it", async (t) => {
   if (!onSoftwareRenderer) return t.skip("WebGL runs on the GPU here");
@@ -174,7 +191,10 @@ test("software WebGL fails without the flag and names it", async (t) => {
 
 test("a failed capture leaves nothing that looks fresh", async () => {
   // the "fails-midway" fixture's seek throws past half its duration
-  await assert.rejects(recordSceneCapture(project, "fails-midway", { viewport: { width: 320, height: 180 }, scale: 1 }));
+  await assert.rejects(
+    recordSceneCapture(project, "fails-midway", { viewport: { width: 320, height: 180 }, scale: 1 }),
+    /This scene fails past half its duration/,
+  );
   assert.ok(!existsSync(path.join(project.dir, ".captures", "scene-fails-midway", "scene.json")));
 });
 

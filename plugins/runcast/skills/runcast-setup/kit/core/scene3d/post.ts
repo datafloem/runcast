@@ -19,7 +19,7 @@ import type { CameraPose } from "./timeline.ts";
 export const LAYER_SOLID = 0;
 /** Glass: drawn over the solids, depth-tested against them, no AO or blur. */
 export const LAYER_GLASS = 1;
-/** Effects (glows, light lines, tags): drawn like glass, and they bloom. */
+/** Effects (glows, light lines): drawn like glass, and they bloom. */
 export const LAYER_FX = 2;
 /** Tags (labels.ts): drawn after the bloom, so their text stays crisp. */
 export const LAYER_LABEL = 3;

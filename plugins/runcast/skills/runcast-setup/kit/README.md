@@ -434,9 +434,9 @@ screen is recorded.
 Vulkan on Linux), and every capture prints the renderer (`WebGL: …`). A
 software renderer (SwiftShader, llvmpipe) fails the capture unless
 `--allow-software` or `REC_ALLOW_SOFTWARE=1` is given; it works, far more
-slowly. On an Apple M1 Pro a 1080p frame takes about 0.8 s at 2x
-supersampling (350 ms at 1x), so a 20 s scene at 60 fps (1200 frames)
-renders in about 16 minutes. `scene check` prints the estimate for the
+slowly. On an Apple M1 Pro a 1080p frame takes about 0.5 s at 2x
+supersampling (about 350 ms at 1x), so a 20 s scene at 60 fps (1200 frames)
+renders in about 10 minutes. `scene check` prints the estimate for the
 scene and computer at hand.
 
 ## Starting from a step

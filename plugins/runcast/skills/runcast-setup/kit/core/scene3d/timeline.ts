@@ -30,6 +30,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /** 0 before `a`, 1 after `b`, smoothstep in between. */
 export function span(t: number, a: number, b: number): number {
+  if (b <= a) return t >= a ? 1 : 0;
   const s = clamp((t - a) / (b - a), 0, 1);
   return s * s * (3 - 2 * s);
 }
