@@ -16,6 +16,7 @@ import {
   TAB_CAPTURE_ARGS,
   TAB_CAPTURE_IGNORED_ARGS,
 } from "../../core/tab-capture.ts";
+import type { FrameInfo } from "./frame-capture.ts";
 
 /** Still frame kept before the scene starts and after it ends. */
 const LEAD_MS = 400;
@@ -30,6 +31,8 @@ export interface SceneCaptureInfo {
   beats: Array<{ id: string; at: number }>;
   viewport: { width: number; height: number };
   scale: number;
+  /** How the frames were made, for a 3D scene captured frame by frame. */
+  frames?: FrameInfo;
 }
 
 export function sceneCaptureRoot(projectDir: string, name: string): string {
