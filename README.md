@@ -10,7 +10,7 @@ Chrome browser through your app. The kit then records it with a smooth cursor
 and a calm, zooming camera, and renders an MP4. If you want them, you also get
 captions, opening and closing title cards, blurred private fields, the
 app's own sound, animated scenes the assistant designs (for what the app
-itself cannot show) and a voice-over. The kit can upload the result to YouTube too.
+itself cannot show, flat or in 3D) and a voice-over. The kit can upload the result to YouTube too.
 
 You need no video editing and no screen-recording app. You don't click through
 the app yourself, and you can keep using your computer while it records:
@@ -25,6 +25,7 @@ the browser runs hidden, in the background.
 - [Requirements](#requirements)
 - [Install the plugin](#install-the-plugin)
 - [Your first video, step by step](#your-first-video-step-by-step)
+- [3D scenes and films](#3d-scenes-and-films)
 - [Everyday commands](#everyday-commands)
 - [Recording a site without its source](#recording-a-site-without-its-source)
 - [What is added to your project](#what-is-added-to-your-project)
@@ -56,6 +57,10 @@ the browser runs hidden, in the background.
     step is on screen;
   - a 3D cube turn when the video moves to another part of the app, in place
     of the wait while the page loads;
+  - animated scenes for what the app cannot show: a flat animation (a
+    concept, an architecture), or a 3D scene where the camera moves through
+    a place, such as a shop or a warehouse, with your app's screens on its
+    monitors (see [3D scenes and films](#3d-scenes-and-films));
   - what the browser draws outside the page, shown in the video: select
     lists, date pickers, dialogs, permission prompts, file uploads (a file
     manager the cursor picks from), and downloads (Chrome's download bubble,
@@ -64,12 +69,14 @@ the browser runs hidden, in the background.
     but the video skips it and goes on from the next step.
 - **An end-to-end test** made from the same script. It runs headless (no
   window) in seconds and works in CI.
+- **A film with no app at all**, if your product has no web app to show:
+  3D scenes between title cards, with headlines or a voice-over.
 - **YouTube upload** with a title, description, chapters and privacy setting
   that you approve before anything is published.
 
 ## How it works
 
-You mostly talk to your AI assistant. The plugin gives it five **skills**:
+You mostly talk to your AI assistant. The plugin gives it six **skills**:
 instructions it follows for each job.
 
 | You say                            | Skill              | What the assistant does                                                                                                           |
@@ -78,6 +85,7 @@ instructions it follows for each job.
 | "Plan a new demo video"            | `runcast-plan`     | Interviews you a few questions at a time (goal, audience, length, which screens, which data) and writes the agreed plan as a text |
 | "Write the test for that scenario" | `runcast-scenario` | Turns the approved plan into a Playwright script and checks that it passes                                                        |
 | "Add a scene that explains the order flow" | `runcast-scene` | Designs a short animation for what the app cannot show, shows you a preview of each moment and changes it until you approve |
+| "Add a 3D scene of the shop where orders come in" | `runcast-scene-3d` | Builds a 3D world (in code, or as a set in Blender) with a moving camera, checks it with still frames and a preview, and renders it after your yes |
 | "Upload the video to YouTube"      | `runcast-publish`  | Guides you through Google's one-time setup, drafts the title and description, and uploads after your yes                          |
 
 Under the hood:
@@ -129,6 +137,8 @@ lists what is installed and what is missing.
 
 Optional:
 
+- **Blender** 4.2 or later, only for 3D sets modelled in Blender (see
+  [3D scenes and films](#3d-scenes-and-films)); Runcast never downloads it;
 - an **ElevenLabs** account for the voice-over (an API key, or the ElevenLabs
   website by hand);
 - a **Google account with a YouTube channel** for uploads.
@@ -180,7 +190,7 @@ folder and run setup by hand:
    node tools/runcast/skills/runcast-setup/kit/cli.ts setup --skills .claude/skills,.agents/skills
    ```
 
-   `--skills` copies the five skills into the folders where most AI tools
+   `--skills` copies the six skills into the folders where most AI tools
    look for them. Then continue with step 1 below. Setup is already done, so
    the assistant only studies the app.
 
@@ -373,7 +383,73 @@ none, set `REC_ALLOW_SOFTWARE=1` in `.env.local`: it works, far more
 slowly). The scenes fill the whole frame. Then ask your assistant for the
 scenes you want ("Add a scene that shows how an order travels from the shop
 to the customer") and render again; a voice-over (step 7) and YouTube
-(step 8) work as for an app.
+(step 8) work as for an app. More on 3D scenes in the next section.
+
+## 3D scenes and films
+
+A 3D scene is a short piece of film in which the camera moves through a
+place: a shop counter where a new order arrives, a line of light carrying it
+to a warehouse shelf, a monitor on the counter showing your app's order
+list. It has real depth and light (soft daylight, shadows, a blurred
+background, glow), and short headlines if you want them. In a demo video it
+sits between parts of the app, joined with a transition, for what the app
+itself cannot show. Several 3D scenes between title cards make a **film**,
+for a product with no app to record (see
+[No app? Make a 3D film](#no-app-make-a-3d-film)). A scene also renders
+alone, as an MP4 or GIF for an article or a website.
+
+Ask your assistant for one, for example:
+
+> Add a 3D scene that shows a new order travelling from the shop counter to
+> the warehouse shelf, with our order list on the counter's monitor.
+
+It suggests a scene that tells your story in a few moments (beats), shows
+you one still picture per beat, then a quick preview, and changes it until
+you approve. You can give it pictures: images to show in the scene (your
+logo on a wall, product photos) and reference images to model the place
+after (photos of a real shop, concept art). The monitors show your app's
+real screens, captured from the running app, or pictures you supply.
+
+**In code or in Blender.** The assistant builds most scenes in code, with
+the kit's ready-made parts (floors, rooms, desks, shelves, monitors, light
+effects) on top of [three.js](https://threejs.org); you install nothing.
+For a richer place, it can model the set in
+[Blender](https://www.blender.org), the free 3D program, if you have it
+installed: Blender bakes soft, realistic light into the set, which takes a
+few minutes per change. Runcast never downloads Blender; without it, the
+scene is built in code.
+
+**Your graphics chip draws it.** A 3D scene needs WebGL 2 on your
+computer's graphics chip (GPU), and it is captured frame by frame, so every
+frame is exact however long it takes to draw. On an Apple M1 Pro a
+1920×1080 frame at full quality takes about 0.5 s, so a 20-second scene
+(600 frames at 30 frames per second) renders in about 5 minutes. `doctor` shows which chip
+headless Chrome uses. Where WebGL only runs in software (a computer or CI
+machine without a usable GPU), rendering is refused unless you allow it
+with `--allow-software` (or `REC_ALLOW_SOFTWARE=1` in `.env.local`): it
+works, far more slowly.
+
+**Try it with an example.** The kit comes with two complete 3D scenes in
+`.kit/examples/scene-3d/`: `order-journey`, built in code, and `shop-floor`,
+a set built in Blender. Copy `order-journey` into your recording folder's
+`scenes/` folder (in your file manager, or with the first two commands
+below on macOS and Linux), then run the other three:
+
+```bash
+mkdir -p tests/recording/scenes
+cp -R tests/recording/.kit/examples/scene-3d/order-journey tests/recording/scenes/
+node tests/recording/.kit/cli.ts scene check order-journey
+node tests/recording/.kit/cli.ts scene preview order-journey
+node tests/recording/.kit/cli.ts scene render order-journey
+```
+
+`scene check` draws the same frame three times to make sure each frame is
+the same on every run, and prints how long a full render takes on your
+computer. `scene preview` makes a quick draft video and one picture per
+beat. `scene render` makes the full-quality video,
+`tests/recording/videos/scene-order-journey.mp4`. The `shop-floor` example
+needs Blender: run `scene assets shop-floor` first, to build and bake its
+set (about 2 minutes on an Apple M1 Pro).
 
 ## Everyday commands
 
@@ -390,6 +466,9 @@ Run these from your project's root folder. If your recording folder is not
 | `node tests/recording/.kit/cli.ts render <name>`         | Renders the last recording again (new captions, cards, camera) |
 | `node tests/recording/.kit/cli.ts render <name> --check` | One picture per step and the voice-over fit, in seconds        |
 | `node tests/recording/.kit/cli.ts render <name> --draft --steps 3-5` | A quick half-size video of steps 3 to 5 only       |
+| `node tests/recording/.kit/cli.ts scene preview <name>`  | A quick draft of one scene and a picture of each of its beats  |
+| `node tests/recording/.kit/cli.ts scene render <name>`   | One scene alone as a video (`--gif`: also a GIF)               |
+| `node tests/recording/.kit/cli.ts scene check <name>`    | A 3D scene: checks that its frames are the same on every run, and how long it takes to render |
 | `node tests/recording/.kit/cli.ts narration plan <name>` | Shows how many words of voice-over fit each step               |
 | `node tests/recording/.kit/cli.ts youtube check`         | Shows what is missing for YouTube uploads                      |
 | `node tests/recording/.kit/cli.ts explore <path>`        | Looks at a page (read-only) and writes what it finds to `.explore/` |
@@ -466,6 +545,8 @@ tests/recording/
   AGENTS.md, CLAUDE.md  instructions for AI assistants working in this folder
   helpers/              how to do things on each screen (finding buttons and fields)
   steps/                reusable steps: sign in, create a customer, ...
+  scenes/, worlds/      animated scenes, and 3D places several scenes share
+                        (when you add them)
   scenarios/            <name>.md (the plan), <name>.spec.ts (the script),
                         <name>.narration.json (voice-over), <name>.youtube.json
   .env.example          every setting, with comments (commit this)
@@ -511,6 +592,7 @@ the plugin in your AI tool. In Claude Code that is
 | The first page load times out                          | Your dev server may still be compiling. Open the app once in a browser, or ask the assistant to raise that timeout in the helper                                     |
 | The voice-over leaves silences or holds a frame long   | Run `render <name>` and read its fit table (`render-report.json`): the assistant lengthens sentences with long silence and shortens ones that hold a frame. No new recording |
 | A scenario created data you don't want                 | Scenarios write to your real app. Each scenario's plan lists what it creates and what to delete before recording again                                               |
+| A 3D scene stops with "WebGL runs in software here"    | Chrome found no usable graphics chip (common in CI and some virtual machines). Run it on a computer with a GPU, or add `--allow-software` (or `REC_ALLOW_SOFTWARE=1` in `.env.local`) to render anyway, far more slowly. `doctor` shows the renderer |
 
 ## Glossary
 
@@ -523,7 +605,9 @@ the plugin in your AI tool. In Claude Code that is
 | **Runtime**          | The kit plus Playwright, built once per computer in `~/.cache/runcast/` and shared by all projects |
 | **Modes**            | `test` (fast, headless), `rehearsal` (video pace, headless), `video` (recorded)                    |
 | **Format**           | The video's shape: `landscape` (16:9) or a vertical 9:16 layout (`vertical`, `vertical-crop`, `vertical-fit`) |
-| **Skill**            | Instructions that tell the AI assistant how to do one job (set up, plan, write, publish)           |
+| **Scene**            | A short animation in the video for what the app cannot show: flat (an HTML page) or 3D (a three.js world captured frame by frame) |
+| **Film**             | A video made of scenes and title cards only, for a product with no app to record                   |
+| **Skill**            | Instructions that tell the AI assistant how to do one job (set up, plan, write, design a scene, publish) |
 
 ## This repository
 
@@ -545,6 +629,7 @@ plugins/runcast/
     runcast-plan/                   the planning interview
     runcast-scenario/               the rules for writing scenarios
     runcast-scene/                  designing animated scenes, with an example
+    runcast-scene-3d/               designing 3D scenes (code or Blender)
     runcast-publish/                the YouTube upload
 ```
 

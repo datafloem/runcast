@@ -498,7 +498,7 @@ function staleSkillNames(): void {
     if (/\brecording-(setup|scenario|scenario-plan|plan|publish)\b/.test(readFileSync(file, "utf-8"))) {
       console.log(
         `  ${name} still names the old skills (recording-*). They are runcast-setup, runcast-plan, ` +
-          `runcast-scenario, runcast-scene and runcast-publish now: update the file (setup keeps a project's own files).`,
+          `runcast-scenario, runcast-scene, runcast-scene-3d and runcast-publish now: update the file (setup keeps a project's own files).`,
       );
     }
   }

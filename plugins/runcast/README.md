@@ -10,9 +10,10 @@ using your computer meanwhile), adds a smooth cursor and a calm, zooming
 camera, and renders an MP4: landscape, or vertical for YouTube Shorts
 and Instagram Reels. You can add captions, title cards, blurred
 private fields, cube transitions between steps, animated scenes your assistant
-designs, the app's own sound and a voice-over, and upload the result to
-YouTube. You don't edit video, use a screen recorder or click
-through the app yourself.
+designs (flat, or 3D scenes the camera moves through), the app's own sound
+and a voice-over, and upload the result to YouTube. A product with no web
+app to record gets a film of 3D scenes and title cards instead. You don't
+edit video, use a screen recorder or click through the app yourself.
 
 ## Skills
 
@@ -22,6 +23,7 @@ through the app yourself.
 | `runcast-plan`     | Interviews you about a new video (goal, audience, format, flow, captions, voice-over) and writes the plan   |
 | `runcast-scenario` | Writes or fixes a scenario that runs as a fast test or is recorded as a video                               |
 | `runcast-scene`    | Designs an animated scene (a concept, an architecture) for a video, previews it and changes it until you approve it |
+| `runcast-scene-3d` | Designs a 3D scene (a place the camera moves through, built in code or in Blender, with the app's screens on its monitors) for a video or a film with no app, checks it with stills and a preview, and renders it after you approve it |
 | `runcast-publish`  | Walks you through the one-time Google setup and uploads a rendered video to YouTube, after you approve it  |
 
 Try: *"Set up Runcast for this app"*, then *"Plan a 60-second demo of creating

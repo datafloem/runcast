@@ -38,7 +38,7 @@ instead (see Projects with no app).
 | `templates/project/`                | The recording folder a project starts from                                                              |
 | `templates/session/`                | `start.spec.ts` for projects whose sign-in a person does                                                |
 | `test/linux/`                       | Self-test on Linux in a container                                                                       |
-| `../../` (`skills/` in the runtime) | AI skills: `runcast-setup`, `runcast-plan`, `runcast-scenario`, `runcast-scene`, `runcast-publish`      |
+| `../../` (`skills/` in the runtime) | AI skills: `runcast-setup`, `runcast-plan`, `runcast-scenario`, `runcast-scene`, `runcast-scene-3d`, `runcast-publish` |
 
 ## Requirements
 

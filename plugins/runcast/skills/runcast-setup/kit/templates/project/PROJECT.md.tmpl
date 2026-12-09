@@ -79,7 +79,13 @@ Every step also takes `{ id?, title?, note?, transition? }`.
 | ------- | ------------------------------------------------- | -------------------------------------------------- |
 | `login` | `username?`, `password?` (default `APP_*`)        | As first step it opens the login page → signed in  |
 | `hold`  | `ms?`                                             | Holds the screen (closing shot); skipped in tests  |
-| `scene` | `name`, `transition?`, `back?`, `live?`          | Shows `scenes/<name>/` (runcast-scene skill), added when rendering → back in the app; tests check its contract |
+| `scene` | `name`, `headlines?`, `transition?`, `back?`, `live?` | Shows `scenes/<name>/` (runcast-scene or runcast-scene-3d skill), added when rendering → back in the app; tests check its contract |
+
+A 3D scene (`scenes/<name>/scene.ts`, the runcast-scene-3d skill) is used
+like any other; `headlines: true` shows its headlines (for a scene without
+voice-over), and `live: true` is refused for it. The app screens it shows
+are captured with `scene screens <name>`: capture them again when the app
+changes.
 
 ## Missing helpers
 
