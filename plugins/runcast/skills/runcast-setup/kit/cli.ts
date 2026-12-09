@@ -57,6 +57,7 @@ import { constants, homedir } from "node:os";
 import path from "node:path";
 import { isatty } from "node:tty";
 import { parseEnv } from "node:util";
+import { NO_APP_MESSAGE } from "./core/project.ts";
 import { pruneRuntimes, registerLink } from "./core/runtimes.ts";
 import { findBlender } from "./scripts/scene-assets.ts";
 
@@ -384,11 +385,25 @@ function doctor(): void {
       "install Chrome, or set REC_CHANNEL=chromium and run: node .kit/node_modules/@playwright/test/cli.js install chromium",
     );
   }
-  check(
-    existsSync(path.join(projectDir, ".env.local")),
-    ".env.local (account, keys)",
-    `copy ${rel(path.join(projectDir, ".env.example"))} to .env.local`,
-  );
+  const config = path.join(projectDir, "recording.config.ts");
+  const noApp = existsSync(config) && !hasBaseURL(readFileSync(config, "utf-8"));
+  if (noApp) {
+    console.log("✓ No app: scenes and cards only");
+    console.log(`– .env.local ${existsSync(path.join(projectDir, ".env.local")) ? "found" : "not needed (optional)"}`);
+  } else {
+    check(
+      existsSync(path.join(projectDir, ".env.local")),
+      ".env.local (account, keys)",
+      `copy ${rel(path.join(projectDir, ".env.example"))} to .env.local`,
+    );
+    // The config's `process.env.APP_BASE_URL ?? "<url>"` keeps an empty value: no app at runtime.
+    if (existsSync(config) && projectSetting("APP_BASE_URL") === "") {
+      const where = process.env.APP_BASE_URL === "" ? "the environment" : ".env.local";
+      console.log(
+        `✗ APP_BASE_URL is empty in ${where}  →  the project would run with no app: remove the line or give it the app's URL`,
+      );
+    }
+  }
   webgl(runtime !== null && chrome ? runtime : null);
   blender();
   if (capture === "screen" && process.platform === "darwin") {
@@ -531,6 +546,9 @@ function playwright(mode: "test" | "rehearsal", extra: Array<string>): void {
 
 /** The saved session: the login scenario saves it, or a person signs in (--manual). */
 function session(): void {
+  const config = path.join(projectDir, "recording.config.ts");
+  if (!passThrough.includes("--manual") && !passThrough.includes("--clear") && existsSync(config) && !hasBaseURL(readFileSync(config, "utf-8")))
+    fail(`${NO_APP_MESSAGE} There is no sign-in to save: use scene() steps and cards instead.`);
   if (passThrough.includes("--manual") || passThrough.includes("--clear")) {
     script(["scripts", "session.ts"], passThrough);
     return;

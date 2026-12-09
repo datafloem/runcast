@@ -1,6 +1,6 @@
 // doctor's hints for projects updating from screen capture and old skill names.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -33,6 +33,57 @@ test("doctor names the old screen page size and stale skill names", () => {
     assert.match(out, /^– Blender(: .+ \(scene assets\)| not found \(only needed for baked 3D sets\))/m);
     assert.match(out, /^– WebGL not checked/m, "no runtime linked: the probe does not run");
     assert.doesNotMatch(out, /^✗ (Blender|WebGL)/m);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});
+
+function doctorOut(config: string, env: Record<string, string> = {}, envLocal?: string): string {
+  const project = mkdtempSync(path.join(tmpdir(), "runcast-doctor-"));
+  try {
+    writeFileSync(path.join(project, "recording.config.ts"), config);
+    if (envLocal !== undefined) writeFileSync(path.join(project, ".env.local"), envLocal);
+    const clean = Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !k.startsWith("REC_") && k !== "APP_BASE_URL"),
+    );
+    return execFileSync(process.execPath, [CLI, "doctor", "--dir", project], {
+      encoding: "utf-8",
+      env: { ...clean, ...env },
+    });
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+}
+
+const APP_CONFIG = 'export default { baseURL: process.env.APP_BASE_URL ?? "http://localhost:3000" };\n';
+
+test("doctor reports a project with no app as valid, .env.local optional", () => {
+  const out = doctorOut('// baseURL: "x"\nexport default { name: "demo" };\n');
+  assert.match(out, /^✓ No app: scenes and cards only/m);
+  assert.match(out, /^– \.env\.local/m);
+  assert.doesNotMatch(out, /^✗ \.env\.local/m);
+});
+
+test("doctor still wants .env.local in an app project", () => {
+  const out = doctorOut(APP_CONFIG);
+  assert.doesNotMatch(out, /No app: scenes and cards only/);
+  assert.match(out, /^✗ \.env\.local/m);
+});
+
+test("doctor flags an empty APP_BASE_URL that would turn an app project into no app", () => {
+  assert.match(doctorOut(APP_CONFIG, {}, "APP_BASE_URL=\n"), /^✗ APP_BASE_URL is empty in \.env\.local.*no app/m);
+  assert.match(doctorOut(APP_CONFIG, { APP_BASE_URL: "" }), /^✗ APP_BASE_URL is empty/m);
+  assert.doesNotMatch(doctorOut(APP_CONFIG, {}, "APP_BASE_URL=http://x\n"), /APP_BASE_URL is empty/);
+});
+
+test("session without --manual in a no-app project fails with the no-app message", () => {
+  const project = mkdtempSync(path.join(tmpdir(), "runcast-doctor-"));
+  try {
+    writeFileSync(path.join(project, "recording.config.ts"), "export default {};\n");
+    const r = spawnSync(process.execPath, [CLI, "session", "--dir", project], { encoding: "utf-8" });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr + r.stdout, /This project has no app/);
+    assert.doesNotMatch(r.stderr + r.stdout, /session --manual/);
   } finally {
     rmSync(project, { recursive: true, force: true });
   }
