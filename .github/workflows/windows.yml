@@ -58,6 +58,13 @@ jobs:
           node tests/recording/.kit/cli.ts test
           node tests/recording/.kit/cli.ts rehearsal
 
+      - name: 3D scene check
+        run: |
+          cd "$APP"
+          mkdir -p tests/recording/scenes
+          cp -r "$KIT/examples/scene-3d/order-journey" tests/recording/scenes/
+          node tests/recording/.kit/cli.ts scene check order-journey --allow-software
+
       - name: Install ffmpeg
         run: command -v ffmpeg || choco install ffmpeg --no-progress -y
 

@@ -25,6 +25,7 @@ It is app-agnostic. An app adds a **recording folder** (default
 | `scripts/video/`                    | Recording run (`run.ts`), renderer (`render.ts`), camera (`timeline.ts`)                                |
 | `scripts/scene.ts`                  | A scene alone: `scene preview` (draft + beats sheet), `scene render` (MP4, GIF), and for 3D scenes `scene check` and `scene still` |
 | `core/scene3d/`                     | The browser runtime of 3D scenes (three.js, camera, look, effects); see 3D scenes                       |
+| `examples/scene-3d/`                | A complete 3D scene built in code, `order-journey`, to copy into a project's `scenes/`                  |
 | `scripts/explore/`                  | `explore`: read-only snapshots of the app's pages, the structure baseline and `--diff`                  |
 | `scripts/session.ts`                | `session --manual` / `--clear`: the saved sign-in session                                               |
 | `scripts/narration.ts`              | Voice-over tools: plan, generate (ElevenLabs), measure, single-take script and split                    |
@@ -369,6 +370,10 @@ defineScene3d({
   headlines: [{ from: 0, to: 2800, title: "A new order" }],
 });
 ```
+
+A complete scene in code alone, with a counter, a shelf, a travelling order,
+tags and headlines, is in `.kit/examples/scene-3d/order-journey/`: copy the
+folder to `scenes/order-journey/` and run `scene check order-journey`.
 
 | Export                                                         | What                                                                                   |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
