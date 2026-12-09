@@ -55,8 +55,18 @@ test("a variant builds the base scene", async () => {
   assert.equal(bundle, path.join(project, "scenes", "journey", "scene.bundle.js"));
 });
 
-test("a build error names the file", async () => {
-  await assert.rejects(buildScene(project, "broken"), /scenes\/broken\/scene\.ts does not build/);
+test("a build error names the file from any folder", async () => {
+  const cwd = process.cwd();
+  process.chdir(tmpdir());
+  try {
+    await assert.rejects(buildScene(project, "broken"), (error: Error) => {
+      assert.match(error.message, /scenes\/broken\/scene\.ts does not build/);
+      assert.match(error.message, /^scenes\/broken\/scene\.ts:1:/m);
+      return true;
+    });
+  } finally {
+    process.chdir(cwd);
+  }
 });
 
 test("a missing world is named", async () => {

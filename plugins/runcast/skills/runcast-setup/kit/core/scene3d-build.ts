@@ -65,6 +65,7 @@ export async function buildScene(projectDir: string, name: string): Promise<stri
       format: "iife",
       target: "es2022",
       logLevel: "silent",
+      absWorkingDir: projectDir,
       write: true,
       nodePaths: [path.join(runtime, "node_modules")],
       banner: { js: `var __runcastFiles = ${JSON.stringify(files)};` },
@@ -75,7 +76,7 @@ export async function buildScene(projectDir: string, name: string): Promise<stri
     const text = messages
       .map((message) => {
         const where = message.location
-          ? `${path.relative(projectDir, path.resolve(projectDir, message.location.file)).split(path.sep).join("/")}:${message.location.line}: `
+          ? `${path.relative(projectDir, path.resolve(projectDir, message.location.file)).split(path.sep).join("/")}:${message.location.line}:${message.location.column}: `
           : "";
         return `${where}${message.text}`;
       })
