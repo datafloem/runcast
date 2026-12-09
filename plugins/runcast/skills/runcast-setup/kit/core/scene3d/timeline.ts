@@ -134,3 +134,9 @@ export function beatProblems(
   });
   return problems;
 }
+
+/** A contract problem when the scene's `world` is not the literal the build read from scene.ts. */
+export function worldProblem(declared: string | undefined, built: string | null | undefined): string | null {
+  if (declared === undefined || declared === null || declared === (built ?? null)) return null;
+  return `world must be a string literal like world: "office" (scene.ts names "${declared}", the build found "${built ?? "none"}").`;
+}

@@ -120,7 +120,11 @@ test("sceneWorld reads the world a scene names", () => {
   assert.equal(sceneWorld(`defineScene3d({ world: "office", duration: 8000 })`), "office");
   assert.equal(sceneWorld(`defineScene3d({ world: 'shop-floor' })`), "shop-floor");
   assert.equal(sceneWorld(`defineScene3d({ duration: 8000 })`), null);
-  assert.throws(() => sceneWorld(`const w = "x"; defineScene3d({ world: w })`), /string literal/);
+  assert.equal(sceneWorld(`defineScene3d({ headlines: [{ title: "Orders around the world: live" }] })`), null);
+  assert.equal(sceneWorld(`const w = "x"; defineScene3d({ world: w })`), null);
+  for (const bad of ['""', '"a/b"', '".."', '"Office"']) {
+    assert.throws(() => sceneWorld(`defineScene3d({ world: ${bad} })`), /not a valid name/, bad);
+  }
 });
 
 test("sceneBase strips a variant", () => {

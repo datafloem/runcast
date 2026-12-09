@@ -1,7 +1,7 @@
 // The 3D scene runtime's camera timeline and seeded random (pure: no three.js).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { beatProblems, cameraAt, type CameraKey, type Vec3 } from "../core/scene3d/timeline.ts";
+import { beatProblems, cameraAt, worldProblem, type CameraKey, type Vec3 } from "../core/scene3d/timeline.ts";
 import { mulberry32 } from "../core/scene3d/rng.ts";
 
 const KEYS: Array<CameraKey> = [
@@ -45,4 +45,11 @@ test("mulberry32 repeats for a seed and differs between seeds", () => {
   assert.deepEqual(Array.from({ length: 5 }, () => b()), seq);
   assert.notDeepEqual(Array.from({ length: 5 }, () => c()), seq);
   assert.ok(seq.every((v) => v >= 0 && v < 1));
+});
+
+test("worldProblem names a world the build did not read", () => {
+  assert.equal(worldProblem(undefined, null), null);
+  assert.equal(worldProblem("office", "office"), null);
+  assert.match(worldProblem("office", null)!, /string literal like world: "office" \(scene.ts names "office", the build found "none"\)/);
+  assert.match(worldProblem("shop", "office")!, /the build found "office"/);
 });

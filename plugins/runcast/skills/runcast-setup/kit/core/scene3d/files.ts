@@ -9,6 +9,8 @@
 declare global {
   // Set by the bundle's banner (core/scene3d-build.ts).
   var __runcastFiles: Record<string, string> | undefined;
+  // The world the build found in scene.ts, or null (same banner).
+  var __runcastWorld: string | null | undefined;
 }
 
 const BUNDLED = ["assets", "screens", "fonts"];

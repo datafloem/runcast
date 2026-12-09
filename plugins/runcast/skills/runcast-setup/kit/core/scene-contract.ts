@@ -108,14 +108,19 @@ export function sceneFile(projectDir: string, name: string): string {
 
 /**
  * The world a `scene.ts` names (`world: "office"`), or null when it names
- * none. Throws when `world:` is followed by anything but a string literal.
+ * none. Only `world:` followed by a quoted name counts, so a headline like
+ * "around the world: live" is not read as a world. A world given another way
+ * (a variable) is not seen here: the scene's own contract check reports it.
+ * Throws for a name that is not a folder name.
  */
 export function sceneWorld(source: string): string | null {
-  const key = /\bworld\s*:\s*/.exec(source);
-  if (!key) return null;
-  const literal = /^(?:"([^"\n]*)"|'([^'\n]*)')/.exec(source.slice(key.index + key[0].length));
-  if (!literal) throw new Error('world must be a string literal like world: "office"');
-  return literal[1] ?? literal[2] ?? null;
+  const match = /\bworld\s*:\s*(["'])([^"'\n]*)\1/.exec(source);
+  if (!match) return null;
+  const name = match[2];
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) {
+    throw new Error(`world "${name}" is not a valid name: use lowercase letters, digits and hyphens, like world: "office".`);
+  }
+  return name;
 }
 
 /**

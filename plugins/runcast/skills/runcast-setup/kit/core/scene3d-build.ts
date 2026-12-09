@@ -68,7 +68,7 @@ export async function buildScene(projectDir: string, name: string): Promise<stri
       absWorkingDir: projectDir,
       write: true,
       nodePaths: [path.join(runtime, "node_modules")],
-      banner: { js: `var __runcastFiles = ${JSON.stringify(files)};` },
+      banner: { js: `var __runcastFiles = ${JSON.stringify(files)};\nvar __runcastWorld = ${JSON.stringify(world)};` },
     });
   } catch (error) {
     const messages = (error as Partial<BuildFailure>).errors;

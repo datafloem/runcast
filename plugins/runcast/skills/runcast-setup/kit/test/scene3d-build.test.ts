@@ -47,6 +47,7 @@ test("scene.ts is bundled next to index.html with its files inlined", async () =
   assert.match(text, /__runcastFiles/);
   assert.match(text, /"scene\/screens\/a\.png"/);
   assert.match(text, /AQID/); // base64 of 1,2,3
+  assert.match(text, /var __runcastWorld = null;/);
   assert.doesNotMatch(text, /^import /m); // one classic script
 });
 

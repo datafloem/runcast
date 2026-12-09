@@ -15,7 +15,7 @@ import { mountHeadlines, type Headline } from "./headlines.ts";
 import { useRenderer } from "./parts.ts";
 import { createPost, DEFAULT_LOOK, LAYER_FX, LAYER_GLASS, LAYER_LABEL, type Look } from "./post.ts";
 import { mulberry32 } from "./rng.ts";
-import { beatProblems, cameraAt, type CameraKey } from "./timeline.ts";
+import { beatProblems, cameraAt, worldProblem, type CameraKey } from "./timeline.ts";
 
 export interface Scene3d {
   /** Length in ms. */
@@ -237,7 +237,10 @@ export function defineScene3d(def: Scene3d): void {
     );
   };
 
-  const contract: Contract = { duration, beats, start, seek, problems: beatProblems(beats, keys, duration) };
+  const problems = beatProblems(beats, keys, duration);
+  const world = worldProblem(def.world, globalThis.__runcastWorld);
+  if (world) problems.push(world);
+  const contract: Contract = { duration, beats, start, seek, problems };
   window.runcastScene = contract;
 
   if (params.has("t")) seek(Number(params.get("t"))).catch(() => {});
