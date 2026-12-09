@@ -159,6 +159,19 @@ test("a glb that needs an outside file is refused, and nothing is fetched", asyn
   assert.deepEqual(requests, []);
 });
 
+test("a compressed glb is refused with how to export it", async () => {
+  const message = await page.evaluate(async () => {
+    const probe = (window as any).__set;
+    try {
+      await probe.parseSet(probe.compressedGlb(), {});
+      return "";
+    } catch (error) {
+      return (error as Error).message;
+    }
+  });
+  assert.match(message, /^set\.glb is compressed \(KHR_draco_mesh_compression\): export it without compression/);
+});
+
 test("loadSet reads the world's set, decoding its lightmaps the right way up", async () => {
   const result = await worldPage.evaluate(async () => {
     const probe = (window as any).__set;

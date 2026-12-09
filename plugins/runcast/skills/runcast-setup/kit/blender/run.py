@@ -95,7 +95,13 @@ def main():
 
     os.makedirs(out, exist_ok=True)
     if a.no_bake:
-        bake.clear_lightmaps(out)
+        removed = bake.clear_lightmaps(out)
+        if removed:
+            # The new build's UVs may differ: the old lightmaps would not fit it.
+            print(
+                f"BUILD --no-bake removed the last bake's {removed} lightmap(s): run without --no-bake to bake the light again",
+                flush=True,
+            )
     else:
         bake.bake(statics, out, samples=a.samples)
     if a.preview:

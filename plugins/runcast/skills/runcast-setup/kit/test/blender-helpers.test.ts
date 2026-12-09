@@ -49,6 +49,9 @@ test("run.py builds a set headless", { skip: !blender }, () => {
   const set = path.join(dir, "set");
   const assets = path.join(dir, "assets");
   mkdirSync(set, { recursive: true });
+  // A lightmap of an earlier bake: --no-bake removes it, and says so.
+  mkdirSync(path.join(assets, "lightmaps"), { recursive: true });
+  writeFileSync(path.join(assets, "lightmaps", "static_shop.png"), "");
   writeFileSync(
     path.join(set, "layout.json"),
     JSON.stringify({ floor: [10, 8], crate: [1, 0, -2], counter: [-2, 0, 1] }),
@@ -92,6 +95,8 @@ def build(layout):
   );
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.match(result.stdout, /BUILD OK/);
+  assert.match(result.stdout, /^BUILD --no-bake removed the last bake's 1 lightmap\(s\): run without --no-bake to bake the light again$/m);
+  assert.ok(!existsSync(path.join(assets, "lightmaps", "static_shop.png")));
   assert.ok(existsSync(path.join(assets, "set.glb")));
   assert.deepEqual(JSON.parse(readFileSync(path.join(assets, "lightmaps.json"), "utf-8")), {});
   assert.ok(!existsSync(path.join(KIT, "blender", "__pycache__")), "no bytecode in the kit");

@@ -22,6 +22,9 @@ export interface BakedSet {
   nodes: Record<string, THREE.Object3D>;
 }
 
+/** glTF extensions that compress meshes or textures. */
+const COMPRESSION = new Set(["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_texture_basisu"]);
+
 const GLB_MAGIC = 0x46546c67; // "glTF"
 const JSON_CHUNK = 0x4e4f534a; // "JSON"
 
@@ -32,11 +35,18 @@ function checkSelfContained(glb: ArrayBuffer): void {
     throw new Error("set.glb is not a glTF Binary file: export the set as .glb (glTF Binary).");
   }
   const length = view.getUint32(12, true);
-  let json: { buffers?: Array<{ uri?: string }>; images?: Array<{ uri?: string }> };
+  let json: { buffers?: Array<{ uri?: string }>; images?: Array<{ uri?: string }>; extensionsRequired?: Array<unknown> };
   try {
     json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, Math.min(length, glb.byteLength - 20))));
   } catch {
     throw new Error("set.glb is damaged: its glTF description does not read. Export the set again.");
+  }
+  // three.js reads these only with decoders the runtime does not load (and could not fetch).
+  const compressed = (json.extensionsRequired ?? []).filter((name) => typeof name === "string" && COMPRESSION.has(name));
+  if (compressed.length > 0) {
+    throw new Error(
+      `set.glb is compressed (${compressed.join(", ")}): export it without compression (in Blender's glTF export, leave Compression off and keep textures as PNG or JPEG).`,
+    );
   }
   for (const item of [...(json.buffers ?? []), ...(json.images ?? [])]) {
     if (typeof item.uri === "string" && !item.uri.startsWith("data:")) {

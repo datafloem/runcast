@@ -39,9 +39,22 @@ async function makeGlb(): Promise<ArrayBuffer> {
 
 /** A glb whose buffer is an outside file (a .gltf's set.bin), which the loader must refuse. */
 function externalGlb(): ArrayBuffer {
-  const json = new TextEncoder().encode(
-    JSON.stringify({ asset: { version: "2.0" }, buffers: [{ uri: "set.bin", byteLength: 4 }] }).padEnd(80, " "),
-  );
+  return glbOf({ asset: { version: "2.0" }, buffers: [{ uri: "set.bin", byteLength: 4 }] });
+}
+
+/** A glb that needs a mesh decoder (Draco), which the loader must refuse with what to do. */
+function compressedGlb(): ArrayBuffer {
+  return glbOf({
+    asset: { version: "2.0" },
+    extensionsUsed: ["KHR_draco_mesh_compression"],
+    extensionsRequired: ["KHR_draco_mesh_compression"],
+  });
+}
+
+/** A glb of only this glTF description. */
+function glbOf(description: unknown): ArrayBuffer {
+  const text = JSON.stringify(description);
+  const json = new TextEncoder().encode(text.padEnd(Math.ceil(text.length / 4) * 4, " "));
   const out = new DataView(new ArrayBuffer(12 + 8 + json.length));
   out.setUint32(0, 0x46546c67, true);
   out.setUint32(4, 2, true);
@@ -105,5 +118,5 @@ export function expose(renderer: THREE.WebGLRenderer): void {
     target.dispose();
     return result;
   };
-  (window as unknown as { __set: unknown }).__set = { THREE, parseSet, loadSet, makeGlb, externalGlb, lightmap, base64, quadrants };
+  (window as unknown as { __set: unknown }).__set = { THREE, parseSet, loadSet, makeGlb, externalGlb, compressedGlb, lightmap, base64, quadrants };
 }

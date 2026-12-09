@@ -171,10 +171,12 @@ def _save_encoded(img, path):
 
 
 def clear_lightmaps(out_dir):
-    """Remove lightmaps/*.png from an earlier build and write an empty lightmaps.json."""
-    for file in glob.glob(os.path.join(out_dir, "lightmaps", "*.png")):
+    """Remove lightmaps/*.png from an earlier build and write an empty lightmaps.json; return how many were removed."""
+    files = glob.glob(os.path.join(out_dir, "lightmaps", "*.png"))
+    for file in files:
         os.remove(file)
     _write_json(os.path.join(out_dir, "lightmaps.json"), {})
+    return len(files)
 
 
 def _write_json(path, data):
