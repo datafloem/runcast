@@ -219,6 +219,13 @@ async function captureScreen(
   try {
     if (session) await restoreSessionStorage(context, session);
     const page = await context.newPage();
+    // A window the app's page opens (a target=_blank link, window.open) is closed at once:
+    // the screen is captured from one page, and no other page goes unchecked. (Not every new
+    // page in the context: a clip's tab capture opens its own recorder page.)
+    page.on("popup", (opened) => {
+      console.log(`  screen "${screen.id}": closed a window a step opened`);
+      opened.close().catch(() => {});
+    });
     trackRequests(page);
     await sizeWindow(page, size);
     try {

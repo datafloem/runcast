@@ -95,6 +95,13 @@ export function sceneProblems(declared: unknown): Array<string> {
         }
         if (ids.has(id)) problems.push(`screen id "${id}" is used twice.`);
         ids.add(id);
+        // A typo (clips: 4) would otherwise make a still without a word.
+        const unknown = Object.keys(screen!).filter((key) => !["id", "route", "clip", "size", "steps"].includes(key));
+        if (unknown.length > 0) {
+          problems.push(
+            `screen "${id}": unknown ${unknown.length === 1 ? "key" : "keys"} ${unknown.map((key) => `"${key}"`).join(", ")}: a screen takes id, route, clip, size and steps.`,
+          );
+        }
         const route = screen?.route;
         if (typeof route !== "string" || !route.startsWith("/")) {
           problems.push(`screen "${id}": route must start with / (a path in the app, like "/orders").`);

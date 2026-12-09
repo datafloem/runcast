@@ -198,3 +198,27 @@ test("a route the app sends to another origin is refused as outside the app", as
     { message: `/sso sent the browser to ${site.idpUrl}, outside the app.` },
   );
 });
+
+test("a step that follows a link out of the app stops the capture", async () => {
+  site.set("/leave", "Leave", `<h1>Orders</h1><a id="out" href="${site.idpUrl}/elsewhere">Elsewhere</a>`);
+  const cfg = project("valid", [{ id: "leave", route: "/leave", size: { width: 600, height: 400 }, steps: [{ click: "#out" }] }]);
+  await assert.rejects(captureScreens(cfg, "orders-wall", { only: ["leave"] }), {
+    message: `screen "leave": the page left the app (${site.idpUrl}/elsewhere).`,
+  });
+  assert.ok(!existsSync(path.join(cfg.dir, "scenes", "orders-wall", "screens", "leave.png")));
+});
+
+test("a window a step opens is closed, and the screen is captured from the app's page", async () => {
+  site.set("/popup", "Popup", `<h1>Orders</h1><a id="pop" href="${site.idpUrl}/elsewhere" target="_blank">Open</a>`);
+  const screen = { id: "popup", route: "/popup", size: { width: 600, height: 400 }, steps: [{ click: "#pop" }] };
+  const lines: Array<string> = [];
+  const log = console.log;
+  console.log = (...args: Array<unknown>) => lines.push(args.join(" "));
+  try {
+    const files = await captureScreens(project("valid", [screen]), "orders-wall", { only: ["popup"] });
+    assert.deepEqual(files.map((f) => path.basename(f)), ["popup.png"]);
+  } finally {
+    console.log = log;
+  }
+  assert.ok(lines.includes(`  screen "popup": closed a window a step opened`), lines.join("\n"));
+});

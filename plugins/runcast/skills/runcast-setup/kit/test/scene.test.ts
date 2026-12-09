@@ -38,6 +38,9 @@ test("screens are checked when present", () => {
   assert.match(sceneProblems({ ...ok, screens: [{ id: "orders", route: "orders" }] }).join(" "), /route must start with \//);
   assert.match(sceneProblems({ ...ok, screens: [{ id: "a", route: "/" }, { id: "a", route: "/x" }] }).join(" "), /screen id "a" is used twice/);
   assert.match(sceneProblems({ ...ok, screens: [{ id: "a", route: "/", clip: 60 }] }).join(" "), /clip/);
+  assert.deepEqual(sceneProblems({ ...ok, screens: [{ id: "orders", route: "/orders", clips: 4 }] }), [
+    'screen "orders": unknown key "clips": a screen takes id, route, clip, size and steps.',
+  ]);
 });
 
 test("sceneProblems accepts the example and names each defect", async () => {
