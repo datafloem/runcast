@@ -47,14 +47,14 @@ your computer, only when you or your assistant run the command named.
 
 - Copies the kit to a versioned folder, `~/.cache/runcast/<version>-<hash>/`
   (or `REC_KIT_HOME`), and runs `npm ci --omit=dev` there. That downloads
-  six pinned packages and their dependencies from the npm registry:
-  `@playwright/test`, `@napi-rs/canvas`, `@types/node`, `three` (3D scenes
-  in the browser), `@types/three` and `esbuild` (bundles a 3D scene's
-  `scene.ts` on your computer). Your project
-  installs nothing. Each runtime folder lists, in `.links.json`, the paths
-  of the projects' `.kit` links that point at it. Runcast keeps the newest
-  few runtime folders and any that a project still links to, and removes
-  the others.
+  six packages, at the exact versions in the runtime's lockfile, and their
+  dependencies from the npm registry: `@playwright/test`, `@napi-rs/canvas`,
+  `@types/node`, `three` (3D scenes in the browser), `@types/three` and
+  `esbuild` (bundles a 3D scene's `scene.ts` on your computer). Your
+  project installs nothing. Each runtime folder lists, in `.links.json`, the
+  paths of the projects' `.kit` links that point at it. Runcast keeps the
+  newest few runtime folders and any that a project still links to, and
+  removes the others.
 - Creates the recording folder in your project (default `tests/recording/`)
   from templates, links `tests/recording/.kit` to the runtime and adds `.kit`
   to that folder's `.gitignore`.

@@ -36,8 +36,8 @@ It is app-agnostic. An app adds a **recording folder** (default
 ## Requirements
 
 - Node 22.18+ (runs TypeScript directly) and Google Chrome (or Playwright's
-  Chromium with `REC_CHANNEL=chromium`). Playwright, canvas, three.js and esbuild come with the
-  kit's runtime; the project installs nothing.
+  Chromium with `REC_CHANNEL=chromium`). Playwright, canvas, three.js and
+  esbuild come with the kit's runtime; the project installs nothing.
 - Video mode and the narration tools: `ffmpeg` (`brew install ffmpeg`,
   `apt install ffmpeg`, `winget install Gyan.FFmpeg`). Video records a
   headless Chrome tab (`REC_CAPTURE=tab`, the default): no permission, no
