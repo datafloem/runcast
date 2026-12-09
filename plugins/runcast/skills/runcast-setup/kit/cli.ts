@@ -1,7 +1,7 @@
 // Runcast's command line. One entry point for every AI tool (Claude
 // Code, Codex and Antigravity plugins, or a copied folder) and for people:
 //
-//   node <kit>/cli.ts setup [--dir tests/recording] [--name "My App"] [--base-url URL | --no-app] [--skills a,b]
+//   node <kit>/cli.ts setup [--dir tests/recording] [--name "My App"] [--base-url URL | --no-app] [--skills a,b] [--force]
 //   node <recording folder>/.kit/cli.ts <command> [args]
 //
 // Commands (after setup, run them through the project's .kit link):
@@ -260,9 +260,42 @@ function scaffold(runtime: string): void {
   }
 }
 
-/** Whether a recording.config.ts sets a baseURL (outside line comments): an app project. */
+/**
+ * Whether a recording.config.ts may set a baseURL: an app project. Leans to
+ * "app", the cheap mistake: any `baseURL` outside comments counts (`baseURL:`,
+ * `"baseURL":`, a shorthand `baseURL,`), and so does a spread (`...shared`),
+ * which may bring one in.
+ */
 function hasBaseURL(text: string): boolean {
-  return text.split("\n").some((line) => !line.trimStart().startsWith("//") && /\bbaseURL\s*:/.test(line));
+  const code = withoutComments(text);
+  return /\bbaseURL\b/.test(code) || /\.\.\.\s*[\w$({[]/.test(code);
+}
+
+/** TypeScript source without its comments; strings and template literals are kept as they are. */
+function withoutComments(text: string): string {
+  let out = "";
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]!;
+    if (quote) {
+      out += char;
+      if (char === "\\") out += text[++i] ?? "";
+      else if (char === quote) quote = null;
+    } else if (char === '"' || char === "'" || char === "`") {
+      quote = char;
+      out += char;
+    } else if (char === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (char === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? text.length : end + 1;
+      out += " ";
+    } else {
+      out += char;
+    }
+  }
+  return out;
 }
 
 /** Points <recording folder>/.kit at the runtime and keeps it out of git. */
@@ -399,8 +432,10 @@ function doctor(): void {
     // The config's `process.env.APP_BASE_URL ?? "<url>"` keeps an empty value: no app at runtime.
     if (existsSync(config) && projectSetting("APP_BASE_URL") === "") {
       const where = process.env.APP_BASE_URL === "" ? "the environment" : ".env.local";
-      console.log(
-        `✗ APP_BASE_URL is empty in ${where}  →  the project would run with no app: remove the line or give it the app's URL`,
+      check(
+        false,
+        `APP_BASE_URL is empty in ${where}`,
+        "the project would run with no app: remove the line or give it the app's URL",
       );
     }
   }
@@ -546,17 +581,19 @@ function playwright(mode: "test" | "rehearsal", extra: Array<string>): void {
 
 /** The saved session: the login scenario saves it, or a person signs in (--manual). */
 function session(): void {
-  const config = path.join(projectDir, "recording.config.ts");
-  if (!passThrough.includes("--manual") && !passThrough.includes("--clear") && existsSync(config) && !hasBaseURL(readFileSync(config, "utf-8")))
-    fail(`${NO_APP_MESSAGE} There is no sign-in to save: use scene() steps and cards instead.`);
   if (passThrough.includes("--manual") || passThrough.includes("--clear")) {
     script(["scripts", "session.ts"], passThrough);
     return;
   }
-  if (!existsSync(path.join(projectDir, "scenarios", "login.spec.ts")))
+  if (!existsSync(path.join(projectDir, "scenarios", "login.spec.ts"))) {
+    // Only the message depends on the config's text: a project with a login scenario always runs it.
+    const config = path.join(projectDir, "recording.config.ts");
+    if (existsSync(config) && !hasBaseURL(readFileSync(config, "utf-8")))
+      fail(`${NO_APP_MESSAGE} There is no sign-in to save: use scene() steps and cards instead.`);
     fail(
       `No login scenario: sign in by hand with \`node ${path.join(rel(projectDir), ".kit", "cli.ts")} session --manual\`.`,
     );
+  }
   // The login scenario must sign in itself, even when .env.local says REC_SESSION=1.
   process.env.REC_SESSION = "0";
   process.env.REC_SAVE_SESSION = "1";

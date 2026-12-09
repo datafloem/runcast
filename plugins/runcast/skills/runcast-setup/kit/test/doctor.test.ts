@@ -70,6 +70,42 @@ test("doctor still wants .env.local in an app project", () => {
   assert.match(out, /^✗ \.env\.local/m);
 });
 
+test("any baseURL outside comments makes an app project: shorthand, quoted, spread", () => {
+  const apps = [
+    'const baseURL = process.env.APP_BASE_URL ?? "http://localhost:3000";\nexport default { name: "demo", baseURL, locale: "en-US" };\n',
+    'export default { "baseURL": "http://localhost:3000" };\n',
+    "export default { 'baseURL': 'http://localhost:3000' };\n",
+    'import shared from "../shared.ts";\nexport default { ...shared, name: "demo" };\n',
+    '/* the app */ export default { name: "a // b", baseURL: "http://localhost:3000" };\n',
+  ];
+  for (const config of apps) {
+    const out = doctorOut(config);
+    assert.doesNotMatch(out, /No app: scenes and cards only/, config);
+    assert.match(out, /^✗ \.env\.local/m, config);
+  }
+  const noApps = [
+    '// baseURL: "http://localhost:3000",\nexport default { name: "demo" };\n',
+    '/*\n  baseURL: "http://localhost:3000",\n*/\nexport default { name: "demo" }; // baseURL later\n',
+  ];
+  for (const config of noApps) assert.match(doctorOut(config), /^✓ No app: scenes and cards only/m, config);
+});
+
+test("session runs the login scenario of an app project whatever its config looks like", () => {
+  const project = mkdtempSync(path.join(tmpdir(), "runcast-doctor-"));
+  try {
+    // A config the text check cannot read as an app (its baseURL comes from elsewhere), with a login scenario.
+    writeFileSync(path.join(project, "recording.config.ts"), 'import config from "./shared.ts";\nexport default config;\n');
+    mkdirSync(path.join(project, "scenarios"));
+    writeFileSync(path.join(project, "scenarios", "login.spec.ts"), "// the app's login scenario\n");
+    const r = spawnSync(process.execPath, [CLI, "session", "--dir", project], { encoding: "utf-8" });
+    assert.notEqual(r.status, 0); // no runtime linked here
+    assert.doesNotMatch(r.stderr + r.stdout, /This project has no app/);
+    assert.match(r.stderr + r.stdout, /is not set up: run setup first/);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});
+
 test("doctor flags an empty APP_BASE_URL that would turn an app project into no app", () => {
   assert.match(doctorOut(APP_CONFIG, {}, "APP_BASE_URL=\n"), /^✗ APP_BASE_URL is empty in \.env\.local.*no app/m);
   assert.match(doctorOut(APP_CONFIG, { APP_BASE_URL: "" }), /^✗ APP_BASE_URL is empty/m);
