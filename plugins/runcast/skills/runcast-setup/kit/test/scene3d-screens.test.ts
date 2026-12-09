@@ -119,13 +119,35 @@ test("the clip's picture follows scene time", async () => {
   }
 });
 
+/** Whether `rgb` is within `levels` of `hex` on every channel. */
+function near(rgb: { r: number; g: number; b: number }, hex: string, levels = 4): boolean {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return Math.abs(rgb.r - (n >> 16)) <= levels && Math.abs(rgb.g - ((n >> 8) & 255)) <= levels && Math.abs(rgb.b - (n & 255)) <= levels;
+}
+
+test("a screen keeps its own colours: no grade, grain or tone mapping", async () => {
+  const page = await screensPage();
+  try {
+    // The drawn monitor's centre (x 0.825 of the frame): its dark background at 0 ms, the yellow bar at 1000 ms.
+    // Several frames, so the grain (seeded by the frame) would show if it reached the face.
+    for (const ms of [0, 33, 66]) {
+      const { rgb } = await frameAt(page, ms, [0.825, 0.5]);
+      assert.ok(near(rgb, "#0f172a"), `the dark background is not #0f172a at ${ms} ms: ${JSON.stringify(rgb)}`);
+    }
+    const { rgb: bar } = await frameAt(page, 1000, [0.825, 0.5]);
+    assert.ok(near(bar, "#f0c040"), `the bar is not #f0c040: ${JSON.stringify(bar)}`);
+  } finally {
+    await page.close();
+  }
+});
+
 test("a still's top-left corner shows on the monitor's top left", async () => {
   const page = await screensPage();
   try {
     // The still's monitor spans x 12..156 and y 94..176 of the 480 x 270 frame; the picture's top-left quarter is green.
     const { rgb: topLeft } = await frameAt(page, 500, [40 / 480, 110 / 270]);
     const { rgb: bottomRight } = await frameAt(page, 500, [130 / 480, 160 / 270]);
-    // The output pass tone-maps the face: green stays clearly greener than red and blue, white stays grey.
+    // Green stays clearly greener than red and blue, white stays white (sampled near texel edges, so loosely).
     assert.ok(topLeft.g > topLeft.r + 50 && topLeft.g > topLeft.b + 50, `not green at the top left: ${JSON.stringify(topLeft)}`);
     const spread = Math.max(bottomRight.r, bottomRight.g, bottomRight.b) - Math.min(bottomRight.r, bottomRight.g, bottomRight.b);
     assert.ok(spread < 30 && bottomRight.g > 150, `not white at the bottom right: ${JSON.stringify(bottomRight)}`);

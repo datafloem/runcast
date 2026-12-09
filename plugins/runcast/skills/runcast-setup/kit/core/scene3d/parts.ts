@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { keepColours } from "./post.ts";
 import { mulberry32 } from "./rng.ts";
 import type { Vec3 } from "./timeline.ts";
 
@@ -91,6 +92,7 @@ export function desk(opts: { width?: number; depth?: number; at?: Vec3; turn?: n
  * (it gives light rather than taking it), in `userData.face`; its mesh is
  * `userData.faceMesh`. `texture` (screenTexture or drawnScreen) is shown
  * on the face, stretched to it: give the face the picture's proportions.
+ * The face keeps its own colours: no grade, grain or tone mapping.
  */
 export function screen(opts: { width: number; height: number; at?: Vec3; turn?: number; texture?: THREE.Texture }): THREE.Group {
   const { width, height } = opts;
@@ -111,6 +113,7 @@ export function screen(opts: { width: number; height: number; at?: Vec3; turn?: 
   group.add(bezel, faceMesh, neck, base);
   solid(group);
   faceMesh.castShadow = false;
+  keepColours(faceMesh);
   group.userData["face"] = face;
   group.userData["faceMesh"] = faceMesh;
   return place(group, opts.at, opts.turn);
@@ -121,7 +124,8 @@ export function screen(opts: { width: number; height: number; at?: Vec3; turn?: 
  * `width` metres wide at the image's own proportions, facing +z before
  * `turn`, centred on `at`. Transparent areas of a PNG stay clear. `frame`
  * adds a thin dark frame. Get the texture from imageTexture(). The plane is
- * `userData.plane`.
+ * `userData.plane`. The image shows its own colours, like a screen: unlit
+ * (light and shadows do not change it), with no grade, grain or tone mapping.
  */
 export function picture(opts: { texture: THREE.Texture; width: number; at?: Vec3; turn?: number; frame?: boolean }): THREE.Group {
   const image = opts.texture.image as { width?: number; height?: number } | undefined;
@@ -132,9 +136,8 @@ export function picture(opts: { texture: THREE.Texture; width: number; at?: Vec3
   // Blended, never alpha-tested: soft edges stay soft. It writes no depth, so
   // nothing behind it is cut, and it is pulled toward the camera so it does
   // not flicker against the wall it hangs on.
-  const material = new THREE.MeshStandardMaterial({
+  const material = new THREE.MeshBasicMaterial({
     map: opts.texture,
-    roughness: 0.85,
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
@@ -143,7 +146,7 @@ export function picture(opts: { texture: THREE.Texture; width: number; at?: Vec3
   });
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
   plane.position.z = 0.003;
-  plane.receiveShadow = true;
+  keepColours(plane, opts.texture);
   if (opts.frame) {
     const edge = Math.min(width, height) * 0.03;
     // Four bars around the picture, so a transparent area shows the wall, not a backing.

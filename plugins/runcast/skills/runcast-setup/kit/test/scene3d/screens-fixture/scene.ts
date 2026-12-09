@@ -28,7 +28,8 @@ defineScene3d({
       width: 160,
       height: 90,
       draw(ctx, t) {
-        ctx.fillStyle = "#101820";
+        // A dark app background: the test checks it is drawn in its own colour.
+        ctx.fillStyle = "#0f172a";
         ctx.fillRect(0, 0, 160, 90);
         ctx.fillStyle = "#f0c040";
         ctx.fillRect(10, 10, (140 * t) / 1000, 70);

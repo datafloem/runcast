@@ -155,6 +155,13 @@ test("a poster keeps its transparency and its orientation", async () => {
     assert.ok(red.r > red.b + 60, `the opaque half is not red: ${JSON.stringify(red)}`);
     assert.ok(white.b > 150, `the white square is not at the top: ${JSON.stringify(white)}`);
     assert.ok(below.b < 120, `the picture is upside down: ${JSON.stringify(below)}`);
+    // Pictures keep their own colours (unlit, no grade, grain or tone mapping): the opaque
+    // white square is white, and the opaque picture top right (centre x 0.693, y 0.357) is #2060c0.
+    const near = (rgb: { r: number; g: number; b: number }, [r, g, b]: [number, number, number]) =>
+      Math.abs(rgb.r - r) <= 4 && Math.abs(rgb.g - g) <= 4 && Math.abs(rgb.b - b) <= 4;
+    assert.ok(near(white, [255, 255, 255]), `the white square is not white: ${JSON.stringify(white)}`);
+    const blue = await at(0.693, 0.357);
+    assert.ok(near(blue, [0x20, 0x60, 0xc0]), `the opaque picture is not #2060c0: ${JSON.stringify(blue)}`);
   } finally {
     await page.close();
   }
