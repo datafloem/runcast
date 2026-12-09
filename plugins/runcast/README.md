@@ -87,8 +87,9 @@ your computer, only when you or your assistant run the command named.
   session (`.auth/session.json`) when there is one; the session goes only
   to your app in that browser. It runs only the steps the scene lists
   (clicks, typing, key presses, waits) and stops when a page or a step lands
-  on another origin or on the sign-in page; by then the browser may already
-  have sent that request. The app's pages load what they normally load, as
+  on another origin or on the sign-in page; a new window a step opens (a
+  link to a new tab) is closed as soon as it opens. By then the browser may
+  already have sent that request. The app's pages load what they normally load, as
   in recordings. No other command opens the app for a scene.
   A project with no app (no base URL, `setup --no-app`) opens no app:
   `explore`, `session` (except `session --clear`) and `scene screens`
@@ -147,7 +148,9 @@ your computer, only when you or your assistant run the command named.
   only, sends nothing over the network and writes no Python bytecode.
   `build.py` is your project's own code: Blender runs it as written, so it
   does whatever that code does. Blender itself may keep its usual caches
-  (such as compiled GPU kernels) where it always does.
+  (such as compiled GPU kernels) where it always does, and when it crashes
+  it writes its crash log (`blender.crash.txt`) to your system's temp
+  folder.
 - `doctor` runs the Blender candidates above, in that order, with
   `--version` until one answers, to show which Blender `scene assets` would
   use. When the runtime is linked and its browser is installed, it also runs
@@ -195,8 +198,9 @@ your computer, only when you or your assistant run the command named.
   `layout.json`. `scene assets` writes the built set to
   `scenes/<name>/assets/` (or `worlds/<world>/assets/`): `set.glb`,
   `lightmaps.json` and `lightmaps/*.png`, replacing the set.glb and
-  lightmaps of its last build (committed with your project if you wish, so
-  the scene renders where Blender is not installed).
+  lightmaps of its last build (`--no-bake` removes the old lightmaps and
+  writes none). The built set is committed with your project if you wish,
+  so the scene renders where Blender is not installed.
 - `.explore/` (`explore`): per page the structure (controls, links,
   headings, test hooks, brand colours), the accessibility tree with control
   values and displayed data removed, localStorage, sessionStorage and cookie

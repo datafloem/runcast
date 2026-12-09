@@ -601,13 +601,17 @@ preferences and add-ons are not loaded) on `scenes/<name>/set/`, or
 and writes `assets/`. It bakes each group with Cycles on the GPU when there
 is one (96 samples): minutes, about 2 for the `shop-floor` example on an
 Apple M1 Pro, and longer on a CPU or for a bigger set. `--no-bake` takes
-seconds to check shapes and anchors, but writes no lightmaps: the light is
+seconds to check shapes and anchors, but writes no lightmaps and removes
+the last bake's (the new build's UVs may not fit them; it prints a `BUILD`
+line when it does): the light is
 not final until you bake (a scene that adds no lights shows the set almost
 black). Blender is found through `BLENDER` (in `.env.local`; when
 set, nothing else is tried), `blender` on `PATH`, then where it installs
 (`/Applications/Blender.app` on macOS, `C:\Program Files\Blender
 Foundation\Blender <version>` on Windows, `/snap/bin`, `/usr/bin` or
 `/opt/blender` on Linux); `doctor` shows which. Runcast never downloads it.
+`BLENDER` must name the program itself (`blender.exe` on Windows, not a
+`.cmd` or `.bat` file, which cannot start without a shell).
 Commit `assets/` with the scene if you wish, so the scene renders where
 Blender is not installed; the scene is recorded again when its files
 change.
@@ -653,7 +657,10 @@ node tests/recording/.kit/cli.ts scene render orders           # full quality: v
   named) into `screens/`. It opens only the listed routes, under the base
   URL, and stops when a page or a step lands outside the app (on another
   origin, or on the sign-in page: save the session first); the request may
-  already have been sent by then. The pages load what they normally load.
+  already have been sent by then. A window a step opens (a link to a new
+  tab) is closed at once, with a line saying so: the screen is captured
+  from the route's page. The pages load what they normally load. A screen
+  with a key it does not take (`clips: 4`) fails the contract check.
   A captured id's other files in `screens/` (`<id>.png`, `.jpg`, `.webp`,
   `.webm`, `.mp4`) are removed, so the new capture is the one shown; each
   is printed. Screens captured before a failing one stay. Only this command
