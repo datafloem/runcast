@@ -162,7 +162,7 @@ function ensureRuntime(): string {
     });
 
   console.log(
-    "Installing dependencies (Playwright, canvas) once for this version...",
+    "Installing dependencies (Playwright, canvas, three.js, esbuild) once for this version...",
   );
   const ci = existsSync(path.join(runtime, "package-lock.json"));
   const npm = spawnSync(
