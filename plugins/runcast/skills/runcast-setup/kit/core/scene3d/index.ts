@@ -15,3 +15,4 @@ export { tag, type Tag } from "./labels.ts";
 export { blobUrl, fileBytes, hasFile, imageBitmap } from "./files.ts";
 export { drawnScreen, screenTexture } from "./screens.ts";
 export { imageTexture } from "./images.ts";
+export { loadSet, parseSet, type BakedSet } from "./set.ts";
