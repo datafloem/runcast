@@ -1,7 +1,9 @@
 // Three monitors side by side, seen straight on: a supplied still (left;
 // its top-left quarter is green), a clip the test makes with ffmpeg
-// (centre; red for 0.5 s, then blue) and a drawn screen (right).
-import { defineScene3d, drawnScreen, screen, screenTexture, type Vec3 } from "../../.kit/core/scene3d/index.ts";
+// (centre; red for 0.5 s, then blue) and a drawn screen (right). In front of
+// the gap between the centre and right monitors: a grey bar (lower) and a tag
+// (upper), each half over the right screen and half off it.
+import { THREE, defineScene3d, drawnScreen, screen, screenTexture, tag, type Vec3 } from "../../.kit/core/scene3d/index.ts";
 
 const FACE = { width: 0.48, height: 0.27 };
 // The faces' centres stand 1 m high: screen() lifts a face 0.12 m above its base.
@@ -38,5 +40,10 @@ defineScene3d({
     scene.add(screen({ ...FACE, at: [-0.52, BASE, 0], texture: still }));
     scene.add(screen({ ...FACE, at: [0, BASE, 0], texture: clip }));
     scene.add(screen({ ...FACE, at: [0.52, BASE, 0], texture: drawn }));
+    // Unlit and not marked: tone-mapped like any solid, also where it covers a screen.
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.02), new THREE.MeshBasicMaterial({ color: "#808080" }));
+    bar.position.set(0.26, 0.92, 0.1);
+    scene.add(bar);
+    scene.add(tag({ text: "Order #1042", at: [0.26, 1.08, 0.1], height: 0.1 }).object);
   },
 });

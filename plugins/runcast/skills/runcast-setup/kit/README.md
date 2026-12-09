@@ -388,6 +388,7 @@ order list), a shelf, a travelling order, tags and headlines, is in
 | `tag`                                                          | A label in the scene, turned to the camera                                             |
 | `screenTexture`, `drawnScreen`                                 | A picture for `screen({ texture })`: a file in `screens/`, or a canvas drawn from t (below) |
 | `imageTexture`, `picture`                                      | A supplied image as a texture, and hung on a wall as a poster, sign or logo (below)    |
+| `keepColours(mesh, alpha?)`                                    | Shows a mesh of your own in its texture's colours, as screens and pictures are (below) |
 | `fileBytes`, `hasFile`, `imageBitmap`, `blobUrl`               | The bundled files: `fileBytes("assets/shelf.png")`, a world's as `world/assets/…`      |
 | `mulberry32`                                                   | Seeded random numbers (also `rng(seed)` in the context)                                |
 | `LAYER_SOLID`, `LAYER_GLASS`, `LAYER_FX`                       | Layers: solids (ambient occlusion, depth of field), glass, effects (bloom)             |
@@ -443,6 +444,16 @@ past its end, so frames stay the same on every run; its frame rate is
 the file). Use `.webm` (VP9): an `.mp4` (H.264) plays only in Google
 Chrome, not in Playwright's Chromium.
 
+**Own colours.** Screens and pictures show the colours of their files:
+they are left out of `look`'s exposure, grade and grain and of tone
+mapping, so an app screen or a logo looks as it does in the app. What lies
+over them (glass, effects, tags, a solid in front) and the glow of bloom
+are finished as anywhere else, and a defocused screen's edge blurs like
+its picture. For a screen mesh of your own (a monitor in a world's model,
+say, given `map: await screenTexture("orders")`), `keepColours(mesh)` does
+the same; `keepColours(mesh, texture)` keeps only the opaque parts of a
+PNG.
+
 **Images.** Two folders hold pictures, for different jobs:
 
 - `assets/images/` (or `worlds/<world>/assets/images/`): images **shown in
@@ -455,7 +466,9 @@ Chrome, not in Playwright's Chromium.
   `color: false` reads data such as a roughness map. `picture({ texture,
   width, at?, turn?, frame? })` hangs it as a poster, sign or logo: a plane
   `width` metres wide at the image's own proportions, transparent areas
-  clear, with an optional thin frame. Images are inlined into the bundle.
+  clear, with an optional thin frame. A picture is unlit: light and shadow
+  do not change it, and it keeps its file's colours (above). Images are
+  inlined into the bundle.
 - `reference/` (or `worlds/<world>/reference/`): images the set is
   **modelled after**, never drawn into the frame. They guide the shapes,
   proportions, colours, materials and props of the set in code. They stay

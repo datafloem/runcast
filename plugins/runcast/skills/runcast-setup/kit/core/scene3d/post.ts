@@ -12,6 +12,7 @@ import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { FullScreenQuad, Pass } from "three/examples/jsm/postprocessing/Pass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { BokehShader } from "three/examples/jsm/shaders/BokehShader.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { SimplexNoise } from "three/examples/jsm/math/SimplexNoise.js";
 import { mulberry32 } from "./rng.ts";
@@ -183,89 +184,239 @@ class OverlayPass extends Pass {
   }
 }
 
+/** A full-screen material that writes the solids' depth (and no colour) into the current target. */
+function depthWriter(depth: THREE.DepthTexture): FullScreenQuad {
+  return new FullScreenQuad(
+    new THREE.ShaderMaterial({
+      uniforms: { tDepth: { value: depth } },
+      vertexShader: quadVertex,
+      fragmentShader:
+        "uniform sampler2D tDepth; varying vec2 vUv; void main(){ gl_FragDepth = texture2D(tDepth, vUv).x; gl_FragColor = vec4(0.0); }",
+      colorWrite: false,
+      depthTest: true,
+      depthFunc: THREE.AlwaysDepth,
+      depthWrite: true,
+    }),
+  );
+}
+
+/** Blending that keeps `dst × (1 − source alpha)`: an overlay's coverage taken out of the colour mask. */
+const COVERAGE = {
+  blending: THREE.CustomBlending,
+  blendEquation: THREE.AddEquation,
+  blendSrc: THREE.ZeroFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendEquationAlpha: THREE.AddEquation,
+  blendSrcAlpha: THREE.ZeroFactor,
+  blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+} as const;
+type BlendState = { [K in keyof typeof COVERAGE]: THREE.Material[K] };
+
 /**
- * The colour mask: 1 where a surface on LAYER_TRUE_COLOR is the nearest
- * solid (its PNG's alpha for a picture), 0 elsewhere. Drawn against the
- * solid pass's depth, into its own target; the read and write buffers are
- * left alone.
+ * Screens and pictures in their own colours. Runs after the focus pass (the
+ * read buffer then holds each surface as it will show, before glass,
+ * effects, bloom and tags) and, only when the scene has marked surfaces:
+ *
+ * 1. draws the marked surfaces (LAYER_TRUE_COLOR) against the solids' depth
+ *    into a mask: 1 where one is the nearest solid, its PNG's alpha for a
+ *    picture;
+ * 2. blurs that mask with the focus pass's own depth and circle of
+ *    confusion when depth of field is on, so a defocused screen's edge
+ *    fades as its picture does;
+ * 3. takes out of the mask what glass, effects and tags cover (their alpha),
+ *    so they are tone-mapped over a screen as anywhere else;
+ * 4. keeps a copy of the read buffer: the surfaces' own colours.
+ *
+ * The output pass then shows, where the mask is set, the surface's own
+ * colour plus what bloom and grain add to it, tone-mapped. With nothing
+ * marked it draws nothing and binds a black 1 x 1 mask.
  */
-class ColourMaskPass extends Pass {
-  public readonly target: THREE.WebGLRenderTarget;
+class ColourPass extends Pass {
+  /** The mask the output pass reads (black 1 x 1 when nothing is marked). */
+  public mask: THREE.Texture;
+  /** The surfaces' own colours (black 1 x 1 when nothing is marked). */
+  public own: THREE.Texture;
+  private readonly black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  private targets: { mask: THREE.WebGLRenderTarget; blurred: THREE.WebGLRenderTarget; own: THREE.WebGLRenderTarget } | null = null;
   private readonly depthQuad: FullScreenQuad;
+  private readonly copyQuad = new FullScreenQuad(
+    new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null } },
+      vertexShader: quadVertex,
+      fragmentShader: "uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tDiffuse, vUv); }",
+      depthTest: false,
+      depthWrite: false,
+    }),
+  );
+  private readonly blurMaterial: THREE.ShaderMaterial;
+  private readonly blurQuad: FullScreenQuad;
   private readonly clearColour = new THREE.Color();
 
   public constructor(
     private readonly scene: THREE.Scene,
     private readonly camera: THREE.Camera,
     depth: THREE.DepthTexture,
-    w: number,
-    h: number,
+    private readonly bokeh: BokehPass,
+    private readonly size: { w: number; h: number },
   ) {
     super();
     this.needsSwap = false;
-    this.target = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    this.depthQuad = new FullScreenQuad(
-      new THREE.ShaderMaterial({
-        uniforms: { tDepth: { value: depth } },
-        vertexShader: quadVertex,
-        fragmentShader:
-          "uniform sampler2D tDepth; varying vec2 vUv; void main(){ gl_FragDepth = texture2D(tDepth, vUv).x; gl_FragColor = vec4(0.0); }",
-        colorWrite: false,
-        depthTest: true,
-        depthFunc: THREE.AlwaysDepth,
-        depthWrite: true,
-      }),
-    );
+    this.black.needsUpdate = true;
+    this.mask = this.black;
+    this.own = this.black;
+    this.depthQuad = depthWriter(depth);
+    this.blurMaterial = new THREE.ShaderMaterial({
+      defines: { ...BokehShader.defines },
+      uniforms: THREE.UniformsUtils.clone(BokehShader.uniforms),
+      vertexShader: BokehShader.vertexShader,
+      fragmentShader: BokehShader.fragmentShader,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.blurQuad = new FullScreenQuad(this.blurMaterial);
   }
 
-  public override render(renderer: THREE.WebGLRenderer): void {
-    const marked: Array<[THREE.Mesh, THREE.Material | Array<THREE.Material>]> = [];
+  /** The three targets, made when a scene first shows a marked surface. R8 for the masks. */
+  private made(): NonNullable<ColourPass["targets"]> {
+    const { w, h } = this.size;
+    const mask = () =>
+      new THREE.WebGLRenderTarget(w, h, {
+        format: THREE.RedFormat,
+        type: THREE.UnsignedByteType,
+        minFilter: THREE.NearestFilter,
+        magFilter: THREE.NearestFilter,
+      });
+    this.targets ??= { mask: mask(), blurred: mask(), own: new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType }) };
+    return this.targets;
+  }
+
+  public override render(renderer: THREE.WebGLRenderer, _writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
+    const marked: Array<THREE.Mesh> = [];
     this.scene.traverse((object) => {
-      const mask = object.userData["colourMask"] as THREE.Material | undefined;
-      if (mask && (object as THREE.Mesh).isMesh && object.layers.isEnabled(LAYER_TRUE_COLOR)) {
-        const mesh = object as THREE.Mesh;
-        marked.push([mesh, mesh.material]);
-        mesh.material = mask;
+      if (object.userData["colourMask"] && (object as THREE.Mesh).isMesh && object.layers.isEnabled(LAYER_TRUE_COLOR)) {
+        marked.push(object as THREE.Mesh);
       }
     });
+    if (marked.length === 0) {
+      this.mask = this.black;
+      this.own = this.black;
+      return;
+    }
+    const targets = this.made();
     const clearAlpha = renderer.getClearAlpha();
     renderer.getClearColor(this.clearColour);
     const autoClear = renderer.autoClear;
+    const layers = this.camera.layers.mask;
+    const { background, overrideMaterial } = this.scene;
     renderer.autoClear = false;
-    renderer.setRenderTarget(this.target);
+    this.scene.background = null;
+    this.scene.overrideMaterial = null;
     renderer.setClearColor(0x000000, 1);
+
+    // 1. The marked surfaces, nearest solid only.
+    renderer.setRenderTarget(targets.mask);
     renderer.clear(true, true, false);
-    if (marked.length > 0) {
-      const layers = this.camera.layers.mask;
-      const { background, overrideMaterial } = this.scene;
-      this.scene.background = null;
-      this.scene.overrideMaterial = null;
+    this.depthQuad.render(renderer);
+    const materials = marked.map((mesh) => mesh.material);
+    for (const mesh of marked) mesh.material = mesh.userData["colourMask"] as THREE.Material;
+    this.camera.layers.set(LAYER_TRUE_COLOR);
+    renderer.render(this.scene, this.camera);
+    marked.forEach((mesh, i) => (mesh.material = materials[i]!));
+
+    // 2. Blurred as the focus pass blurred the picture (its depth target is this frame's).
+    let mask = targets.mask;
+    if (this.bokeh.enabled) {
+      const from = this.bokeh.uniforms as Record<string, THREE.IUniform>;
+      const to = this.blurMaterial.uniforms;
+      for (const key of Object.keys(to)) if (key !== "tColor") to[key]!.value = from[key]!.value;
+      to["tColor"]!.value = targets.mask.texture;
+      renderer.setRenderTarget(targets.blurred);
+      renderer.clear(true, true, false);
+      this.blurQuad.render(renderer);
       this.depthQuad.render(renderer);
-      this.camera.layers.set(LAYER_TRUE_COLOR);
-      renderer.render(this.scene, this.camera);
-      this.camera.layers.mask = layers;
-      this.scene.background = background;
-      this.scene.overrideMaterial = overrideMaterial;
+      mask = targets.blurred;
     }
-    for (const [mesh, material] of marked) mesh.material = material;
+
+    // 3. What glass, effects and tags cover, with their own shaders and depth settings.
+    renderer.setRenderTarget(mask);
+    const saved: Array<[THREE.Material, BlendState]> = [];
+    this.scene.traverse((object) => {
+      if (!object.layers.isEnabled(LAYER_GLASS) && !object.layers.isEnabled(LAYER_FX) && !object.layers.isEnabled(LAYER_LABEL)) return;
+      const material = (object as THREE.Mesh).material as THREE.Material | Array<THREE.Material> | undefined;
+      for (const m of material ? [material].flat() : []) {
+        if (saved.some(([seen]) => seen === m)) continue;
+        const state = {} as Record<string, unknown>;
+        for (const key of Object.keys(COVERAGE)) state[key] = m[key as keyof BlendState];
+        saved.push([m, state as BlendState]);
+        Object.assign(m, COVERAGE);
+      }
+    });
+    this.camera.layers.disableAll();
+    for (const layer of [LAYER_GLASS, LAYER_FX, LAYER_LABEL]) this.camera.layers.enable(layer);
+    renderer.render(this.scene, this.camera);
+    for (const [m, state] of saved) Object.assign(m, state);
+
+    // 4. The surfaces' own colours.
+    (this.copyQuad.material as THREE.ShaderMaterial).uniforms["tDiffuse"]!.value = readBuffer.texture;
+    renderer.setRenderTarget(targets.own);
+    this.copyQuad.render(renderer);
+
+    this.camera.layers.mask = layers;
+    this.scene.background = background;
+    this.scene.overrideMaterial = overrideMaterial;
     renderer.setClearColor(this.clearColour, clearAlpha);
     renderer.autoClear = autoClear;
+    this.mask = mask.texture;
+    this.own = targets.own.texture;
   }
 }
 
 /**
- * three's OutputPass (ACES and sRGB), except where the colour mask is set:
- * there the colour goes out as it is, only encoded to sRGB. Where the mask
- * is 0 the result is OutputPass's (the shader compiler may round one level
- * differently in rare pixels).
+ * three's OutputPass (ACES and sRGB), plus, where the colour mask is set,
+ * the marked surface's own colour: out = mix(ACES(x), own × vignette +
+ * ACES(x′) − ACES(grade(own) × vignette), mask), with x the finished frame
+ * and x′ the same without its grain (the finish pass's grain is undone from
+ * its seed). A pixel with nothing over the surface shows exactly its own
+ * colour; what bloom adds to it shows tone-mapped, as anywhere else. A faded
+ * frame (text over it) is tone-mapped whole. Where the mask is 0 the result
+ * is OutputPass's.
  */
 class ColourOutputPass extends OutputPass {
-  public constructor(mask: THREE.Texture) {
+  public constructor(
+    look: Look,
+    private readonly colours: ColourPass,
+  ) {
     super();
     const steps: Array<[string, string]> = [
-      ["uniform sampler2D tDiffuse;", "uniform sampler2D tDiffuse;\nuniform sampler2D tMask;"],
-      ["gl_FragColor = texture2D( tDiffuse, vUv );", "gl_FragColor = texture2D( tDiffuse, vUv );\nvec3 own = gl_FragColor.rgb;"],
-      ["// color space", "gl_FragColor.rgb = mix( gl_FragColor.rgb, own, texture2D( tMask, vUv ).r );\n// color space"],
+      [
+        "uniform sampler2D tDiffuse;",
+        [
+          "uniform sampler2D tDiffuse;",
+          "uniform sampler2D tMask; uniform sampler2D tOwn;",
+          "uniform float uVignette; uniform float uFade; uniform float uFrame; uniform float uGrain; uniform vec2 uTexel;",
+          // The finish pass's grain hash, to undo its grain.
+          "float hash(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }",
+        ].join("\n"),
+      ],
+      ["gl_FragColor = texture2D( tDiffuse, vUv );", "gl_FragColor = texture2D( tDiffuse, vUv );\nvec3 finished = gl_FragColor.rgb;"],
+      [
+        "// color space",
+        `#ifdef ACES_FILMIC_TONE_MAPPING
+float mask = texture2D( tMask, vUv ).r * ( 1.0 - uFade );
+if ( mask > 0.0 ) {
+  vec3 own = texture2D( tOwn, vUv ).rgb;
+  vec2 q = vUv - 0.5;
+  float vignette = 1.0 - smoothstep( 0.38, 0.95, length( q * vec2( 0.85, 1.0 ) ) ) * uVignette;
+  vec3 graded = 0.18 * pow( max( own, 0.0 ) / 0.18, vec3( 1.12 ) ) * vignette;
+  // The finish pass made c × (1 + G) + 0.35 G with G = grain; undone here.
+  float grain = ( hash( vUv / uTexel + uFrame * 17.0 ) - 0.5 ) * uGrain;
+  vec3 clean = ( finished - 0.35 * grain ) / ( 1.0 + grain );
+  vec3 kept = own * vignette + ACESFilmicToneMapping( clean ) - ACESFilmicToneMapping( graded );
+  gl_FragColor.rgb = max( mix( gl_FragColor.rgb, kept, mask ), 0.0 );
+}
+#endif
+// color space`,
+      ],
     ];
     let shader = this.material.fragmentShader;
     for (const [from, to] of steps) {
@@ -273,7 +424,26 @@ class ColourOutputPass extends OutputPass {
       shader = shader.replace(from, to);
     }
     this.material.fragmentShader = shader;
-    this.uniforms["tMask"] = { value: mask };
+    this.uniforms["tMask"] = { value: null };
+    this.uniforms["tOwn"] = { value: null };
+    this.uniforms["uVignette"] = { value: look.vignette };
+    this.uniforms["uFade"] = { value: 0 };
+    this.uniforms["uFrame"] = { value: 0 };
+    this.uniforms["uGrain"] = { value: look.grain };
+    this.uniforms["uTexel"] = { value: new THREE.Vector2() };
+  }
+
+  public override render(
+    renderer: THREE.WebGLRenderer,
+    writeBuffer: THREE.WebGLRenderTarget,
+    readBuffer: THREE.WebGLRenderTarget,
+    deltaTime: number,
+    maskActive: boolean,
+  ): void {
+    // This frame's mask and copy (the colour pass ran earlier in the chain).
+    this.uniforms["tMask"]!.value = this.colours.mask;
+    this.uniforms["tOwn"]!.value = this.colours.own;
+    super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
   }
 }
 
@@ -304,7 +474,6 @@ function seededDenoiseNoise(size = 64): THREE.DataTexture {
 const finishShader = {
   uniforms: {
     tDiffuse: { value: null },
-    tMask: { value: null },
     uFrame: { value: 0 },
     uFade: { value: 0 },
     uGrain: { value: 0 },
@@ -313,7 +482,7 @@ const finishShader = {
   },
   vertexShader: quadVertex,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform sampler2D tMask; uniform float uFrame; uniform float uFade; uniform float uGrain;
+    uniform sampler2D tDiffuse; uniform float uFrame; uniform float uFade; uniform float uGrain;
     uniform float uVignette; uniform vec2 uTexel; varying vec2 vUv;
     float hash(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
     void main() {
@@ -328,14 +497,13 @@ const finishShader = {
         }
         c.rgb = mix(c.rgb, acc / wsum, clamp(uFade * 1.5, 0.0, 1.0)) * mix(1.0, 0.38, uFade);
       }
-      // Screens and pictures (the colour mask) keep their colours: no curve, no grain.
-      float own = texture2D(tMask, vUv).r;
       // A gentle contrast curve around mid grey: deeper shadows, no milky mid-tones.
-      c.rgb = mix(0.18 * pow(max(c.rgb, 0.0) / 0.18, vec3(1.12)), c.rgb, own);
+      // (ColourOutputPass repeats the curve and the vignette for screens and pictures.)
+      c.rgb = 0.18 * pow(max(c.rgb, 0.0) / 0.18, vec3(1.12));
       vec2 q = vUv - 0.5;
       c.rgb *= 1.0 - smoothstep(0.38, 0.95, length(q * vec2(0.85, 1.0))) * uVignette;
       float g = hash(vUv / uTexel + uFrame * 17.0) - 0.5;
-      c.rgb += g * uGrain * (0.35 + c.rgb) * (1.0 - own);
+      c.rgb += g * uGrain * (0.35 + c.rgb);
       gl_FragColor = c;
     }`,
 };
@@ -377,7 +545,6 @@ export function createPost(
   composer.setSize(w, h);
 
   const solid = new SolidPass(scene, camera, background, w, h);
-  const colours = new ColourMaskPass(scene, camera, solid.target.depthTexture!, w, h);
   const ao = new GTAOPass(scene, camera, w, h);
   ao.blendIntensity = look.ao;
   ao.enabled = look.ao > 0;
@@ -387,6 +554,7 @@ export function createPost(
   ao.pdNoiseTexture = seededDenoiseNoise();
   ao.pdMaterial.uniforms["tNoise"]!.value = ao.pdNoiseTexture;
   const bokeh = new BokehPass(scene, camera, { focus: 10, aperture: 0, maxblur: 0.006 });
+  const colours = new ColourPass(scene, camera, solid.target.depthTexture!, bokeh, { w, h });
   const overlay = new OverlayPass(scene, camera, solid.target.depthTexture!, [LAYER_GLASS, LAYER_FX]);
   // Tags after the bloom: a white title must not glow.
   const labels = new OverlayPass(scene, camera, solid.target.depthTexture!, [LAYER_LABEL]);
@@ -397,11 +565,10 @@ export function createPost(
   finish.uniforms["uTexel"]!.value.set(1 / w, 1 / h);
   finish.uniforms["uGrain"]!.value = look.grain;
   finish.uniforms["uVignette"]!.value = look.vignette;
-  finish.uniforms["tMask"]!.value = colours.target.texture;
+  const output = new ColourOutputPass(look, colours);
+  output.uniforms["uTexel"]!.value.set(1 / w, 1 / h);
 
-  for (const pass of [solid, colours, ao, bokeh, overlay, bloom, labels, finish, new ColourOutputPass(colours.target.texture)]) {
-    composer.addPass(pass);
-  }
+  for (const pass of [solid, ao, bokeh, colours, overlay, bloom, labels, finish, output]) composer.addPass(pass);
 
   return {
     render(pose, frame, fade = 0) {
@@ -415,6 +582,8 @@ export function createPost(
       // Kept small: the grain hash loses precision with large offsets.
       finish.uniforms["uFrame"]!.value = ((Math.round(frame) % 61) + 61) % 61;
       finish.uniforms["uFade"]!.value = Math.min(1, Math.max(0, fade));
+      output.uniforms["uFade"]!.value = finish.uniforms["uFade"]!.value;
+      output.uniforms["uFrame"]!.value = finish.uniforms["uFrame"]!.value;
       composer.render(0);
       camera.layers.mask = mask;
     },

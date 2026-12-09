@@ -65,7 +65,8 @@ export function tag(opts: { text: string; sub?: string; at: Vec3; height?: numbe
   texture.anisotropy = 8;
   const height = (opts.height ?? 0.24) * (h / line);
   const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, depthTest: false });
-  // The output pass tone-maps everything: lift the panel so its white text stays white.
+  // Tags are tone-mapped like the rest of the frame, also over a screen or a
+  // picture (the colour mask leaves them out): lift the panel so its white text stays white.
   material.color.setScalar(1.3);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry((height * w) / h, height), material);
   mesh.position.set(...opts.at);
