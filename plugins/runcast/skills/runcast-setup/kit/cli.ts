@@ -16,7 +16,9 @@
 //                            scene render [--gif] [--bare]; for 3D scenes also
 //                            scene check (same frame three times, time per frame) and
 //                            scene still --at <ms> (one frame as a PNG); 3D options:
-//                            --headlines, --allow-software (WebGL in software, slow)
+//                            --headlines, --allow-software (WebGL in software, slow);
+//                            scene screens [--only a,b] opens the app and saves the
+//                            screens a 3D scene lists into scenes/<name>/screens/
 //   explore [paths]          look at the app's pages (read-only) and write .explore/
 //                            (--crawl[=depth], --mobile, --headed, --diff, --accept)
 //   session                  save the sign-in session (runs the login scenario);

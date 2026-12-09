@@ -18,10 +18,11 @@ test("help names the 3D scene commands", () => {
   });
   assert.match(out, /scene check/);
   assert.match(out, /scene still/);
+  assert.match(out, /scene screens \[--only a,b\]/);
   assert.match(out, /--allow-software/);
 });
 
-test("scene check and still refuse a 2D scene", async () => {
+test("scene check, still and screens refuse a 2D scene", async () => {
   const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { spawnSync } = await import("node:child_process");
@@ -45,6 +46,12 @@ test("scene check and still refuse a 2D scene", async () => {
       assert.equal(run.status, 1, `${args.join(" ")}: ${run.stdout}${run.stderr}`);
       assert.match(run.stderr, /flat is a 2D scene: check and still are for 3D scenes \(scene\.ts with seek\)\./);
     }
+    const screens = spawnSync(process.execPath, [script, "screens", "flat"], {
+      encoding: "utf-8",
+      env: { ...process.env, REC_PROJECT: dir },
+    });
+    assert.equal(screens.status, 1, `screens: ${screens.stdout}${screens.stderr}`);
+    assert.match(screens.stderr, /flat is a 2D scene: screens are for 3D scenes \(scene\.ts with screens\)\./);
     for (const command of ["preview", "render"]) {
       const run = spawnSync(process.execPath, [script, command, "flat", "--headlines"], {
         encoding: "utf-8",

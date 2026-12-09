@@ -6,11 +6,16 @@
 //   node <recording folder>/.kit/cli.ts scene render <name> [--gif] [--bare]   videos/scene-<name>.mp4 (and .gif)
 //   node <recording folder>/.kit/cli.ts scene check <name>            3D: one frame drawn alike three times, time per frame
 //   node <recording folder>/.kit/cli.ts scene still <name> --at <ms>  3D: one full-quality frame as a PNG
+//   node <recording folder>/.kit/cli.ts scene screens <name> [--only a,b]  3D: capture the app screens it lists
 //
 // --bare: the scene alone, filling the frame (for articles and websites),
 // without the video's background and rounded frame. --headlines: the 3D
 // scene with its headlines (captured as "<name>@headlines"). --allow-software:
 // WebGL may run in software (REC_ALLOW_SOFTWARE=1), slowly.
+//
+// screens opens the running app (signed in from the saved session) and saves
+// the screens the scene's contract lists into scenes/<name>/screens/; only
+// this command does, so a scene does not change when the app does.
 //
 // The scene is <recording folder>/scenes/<name>/index.html. Its recording
 // goes to .captures/scene-<name>/ with each beat as a step, so the renderer's
@@ -42,13 +47,15 @@ const KIT_CMD = kitCommand(project.dir);
 
 const [command, name, ...flags] = process.argv.slice(2);
 const at = atFlag(flags);
-if (!["preview", "render", "check", "still"].includes(command ?? "") || !name || (command === "still" && at === undefined)) {
+const only = onlyFlag(flags);
+if (!["preview", "render", "check", "still", "screens"].includes(command ?? "") || !name || (command === "still" && at === undefined)) {
   console.error(
     [
       `Usage: ${KIT_CMD} scene preview <name> [--headlines] [--allow-software]`,
       `       ${KIT_CMD} scene render <name> [--gif] [--bare] [--headlines] [--allow-software]`,
       `       ${KIT_CMD} scene check <name> [--allow-software]`,
       `       ${KIT_CMD} scene still <name> --at <ms> [--headlines] [--allow-software]`,
+      `       ${KIT_CMD} scene screens <name> [--only a,b]`,
     ].join("\n"),
   );
   process.exit(1);
@@ -80,6 +87,19 @@ function atFlag(list: Array<string>): number | undefined {
     process.exit(1);
   }
   return ms;
+}
+
+/** `--only a,b` or `--only=a,b`: the screen ids, or undefined when absent; exits when it names none. */
+function onlyFlag(list: Array<string>): Array<string> | undefined {
+  const i = list.findIndex((flag) => flag === "--only" || flag.startsWith("--only="));
+  if (i < 0) return undefined;
+  const value = list[i]!.startsWith("--only=") ? list[i]!.slice("--only=".length) : list[i + 1];
+  const ids = (value ?? "").split(",").map((id) => id.trim()).filter(Boolean);
+  if (ids.length === 0 || value!.startsWith("--")) {
+    console.error(`--only takes screen ids separated by commas, like --only orders,customers (got ${JSON.stringify(value ?? "")}).`);
+    process.exit(1);
+  }
+  return ids;
 }
 
 /** Minutes for people: one decimal below 10. */
@@ -138,7 +158,11 @@ async function still(ms: number): Promise<void> {
 
 // Errors set the exit code instead of escaping (see scripts/video/run.ts).
 try {
-  if (headlines && !(await isFrameScene(file))) {
+  if (command === "screens") {
+    const { captureScreens } = await import("./scene-screens.ts");
+    const files = await captureScreens(project, name, { only });
+    for (const out of files) console.log(`Screen: ${path.relative(process.cwd(), out)}`);
+  } else if (headlines && !(await isFrameScene(file))) {
     console.error(`${name} is a 2D scene: --headlines is for 3D scenes (scene.ts with seek).`);
     process.exitCode = 1;
   } else if (command === "check" || command === "still") {
