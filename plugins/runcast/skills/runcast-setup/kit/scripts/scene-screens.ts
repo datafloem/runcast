@@ -19,7 +19,7 @@ import type { CaptureFile } from "../core/capture-log.ts";
 import { kitCommand, type ProjectConfig } from "../core/project.ts";
 import { sceneBase, sceneFile, sceneProblems, type ScreenAction, type ScreenShot } from "../core/scene-contract.ts";
 import {
-  looksLikeSignIn,
+  onSignInPath,
   readSession,
   restoreSessionStorage,
   storageStateFor,
@@ -47,12 +47,17 @@ const SCREEN_FILES = ["png", "jpg", "webp", "webm", "mp4"];
 /**
  * The URL a screen's route opens: the route joined to the base URL, under
  * its path ("/orders" with http://host/app is http://host/app/orders).
- * Refuses a route that would leave the base URL's origin ("//host/…").
+ * Refuses a route that would leave the base URL's origin ("//host/…") or
+ * climb out of its path (a ".." segment, also written "%2e%2e").
  */
 export function screenUrl(baseURL: string, route: string): string {
   const leaves = () =>
     new Error(`The route "${route}" would leave the app: use a path in it, like "/orders".`);
   if (/^[/\\]{2}/.test(route)) throw leaves();
+  const segments = route.split(/[?#]/, 1)[0]!.split(/[/\\]/);
+  if (segments.some((segment) => segment.replace(/%2e/gi, ".") === "..")) {
+    throw new Error(`The route "${route}" climbs out of the app's path (".."): use a path under it, like "/orders".`);
+  }
   const base = new URL(baseURL);
   if (!base.pathname.endsWith("/")) base.pathname = `${base.pathname}/`;
   base.search = "";
@@ -103,6 +108,40 @@ function assertInApp(page: Page, screen: ScreenShot, baseURL: string): void {
   if (new URL(page.url()).origin !== new URL(baseURL).origin) {
     throw new Error(`screen "${screen.id}": the page left the app (${page.url()}).`);
   }
+}
+
+/** A path without its trailing slashes, for comparing where a page landed with where it was sent. */
+function samePath(a: URL, b: URL): boolean {
+  return a.pathname.replace(/\/+$/, "") === b.pathname.replace(/\/+$/, "");
+}
+
+/**
+ * Why the page a route opened is not the screen, judged by where it landed:
+ * another origin (an identity provider, or a redirect out of the app); the
+ * sign-in page learnt when the session was saved, when the route did not ask
+ * for it; or, without that sign-in page, a password field on a page the app
+ * redirected to. A password field at the requested route itself (a sign-up
+ * or change-password screen) is the screen. Null when it is the screen.
+ */
+async function landingProblem(
+  page: Page,
+  requested: URL,
+  route: string,
+  project: ProjectConfig,
+  session: SessionFile | null,
+): Promise<string | null> {
+  const landed = new URL(page.url());
+  if (landed.origin !== requested.origin) return `${route} sent the browser to ${landed.origin}, outside the app.`;
+  const signInNeeded = `${route} needs a signed-in session: run ${kitCommand(project.dir)} session first.`;
+  const signIn = session?.signIn ?? null;
+  if (signIn) return onSignInPath(landed, signIn) && !onSignInPath(requested, signIn) ? signInNeeded : null;
+  if (samePath(landed, requested)) return null;
+  const password = await page
+    .locator('input[type="password"]')
+    .first()
+    .isVisible()
+    .catch(() => false);
+  return password ? signInNeeded : null;
 }
 
 /** Removes the other files of a screen's id, which screenTexture could pick instead of the capture. */
@@ -187,9 +226,8 @@ async function captureScreen(
       throw new Error(`Could not open ${url} (${reason}): is the app running?`);
     }
     await settle(page);
-    if (await looksLikeSignIn(page, project.baseURL, session?.signIn)) {
-      throw new Error(`${screen.route} needs a signed-in session: run ${kitCommand(project.dir)} session first.`);
-    }
+    const problem = await landingProblem(page, new URL(url), screen.route, project, session);
+    if (problem) throw new Error(problem);
     for (const [index, step] of (screen.steps ?? []).entries()) {
       try {
         await runStep(page, step);
@@ -197,8 +235,9 @@ async function captureScreen(
         const reason = (error instanceof Error ? error.message : String(error)).split("\n")[0];
         throw new Error(`screen "${screen.id}": step ${index + 1} (${JSON.stringify(step)}) failed: ${reason}`);
       }
+      // Checked after every step: a later step never types into a page outside the app.
+      assertInApp(page, screen, project.baseURL);
     }
-    assertInApp(page, screen, project.baseURL);
 
     if (screen.clip === undefined) {
       if (screen.steps?.length) await settle(page);

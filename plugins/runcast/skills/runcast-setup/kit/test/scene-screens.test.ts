@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 import type { ProjectConfig } from "../core/project.ts";
 import { writeSession } from "../core/session.ts";
 import { checkDeterminism } from "../scripts/video/frame-capture.ts";
@@ -28,6 +28,15 @@ before(async () => {
   process.env.REC_FRAME_SS = "1";
   // Signed in only with the session cookie: the customer list needs the saved session.
   site = await startSite();
+  // A screen that is a form with a password field (not a sign-in page).
+  site.set(
+    "/account/password",
+    "Change password",
+    `<h1>Change password</h1><label>New password <input name="password" type="password"></label>`,
+  );
+});
+beforeEach(() => {
+  site.requests.length = 0;
 });
 after(async () => {
   await site.close();
@@ -38,8 +47,12 @@ after(async () => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A project with the orders-wall scene, signed in from a saved session unless `signedIn` is false. */
-function project(signedIn = true): ProjectConfig {
+/**
+ * A project with the orders-wall scene and `extra` screens added to its
+ * contract; signed in from a saved session unless `session` is "none"
+ * ("expired": a saved session the app no longer accepts).
+ */
+function project(session: "valid" | "expired" | "none" = "valid", extra: Array<Record<string, unknown>> = []): ProjectConfig {
   const dir = mkdtempSync(path.join(tmpdir(), "runcast-scene-screens-"));
   dirs.push(dir);
   writeFileSync(
@@ -49,14 +62,19 @@ function project(signedIn = true): ProjectConfig {
   symlinkSync(kitDir, path.join(dir, ".kit"), process.platform === "win32" ? "junction" : "dir");
   mkdirSync(path.join(dir, "scenes"));
   cpSync(fixture, path.join(dir, "scenes", "orders-wall"), { recursive: true });
-  if (signedIn) {
+  if (extra.length > 0) {
+    const scene = path.join(dir, "scenes", "orders-wall", "scene.ts");
+    const source = readFileSync(scene, "utf-8");
+    writeFileSync(scene, source.replace("screens: [", `screens: [\n    ${extra.map((screen) => JSON.stringify(screen)).join(",\n    ")},`));
+  }
+  if (session !== "none") {
     writeSession(dir, {
       version: 1,
       savedAt: new Date().toISOString(),
       signIn: { origin: site.url, pathPattern: "/login" },
       storageState: {
         cookies: [
-          { name: "session", value: "ok", domain: "127.0.0.1", path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" },
+          { name: "session", value: session === "valid" ? "ok" : "old", domain: "127.0.0.1", path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" },
         ],
         origins: [],
       },
@@ -92,6 +110,10 @@ test("a route is joined to the base URL, keeping its path, and never leaves its 
   for (const route of ["//example.org/orders", "/\\example.org/orders"]) {
     assert.throws(() => screenUrl("https://example.com/app/", route), /would leave the app/, route);
   }
+  for (const route of ["/../admin", "/orders/../../admin", "/%2e%2e/admin", "/.%2E/admin", "/orders\\..\\..\\admin"]) {
+    assert.throws(() => screenUrl("https://example.com/app/", route), /climbs out of the app's path/, route);
+  }
+  assert.equal(screenUrl("https://example.com/app/", "/orders/..x?q=../"), "https://example.com/app/orders/..x?q=../");
 });
 
 test("a still and a clip are saved into the scene's screens folder", async () => {
@@ -107,6 +129,10 @@ test("a still and a clip are saved into the scene's screens folder", async () =>
   assert.ok(Math.abs(durationOf(clip) - 1) < 0.2, `clip lasts ${durationOf(clip)} s`);
   assert.equal(probe(clip, "stream=codec_name"), "vp9");
   assert.equal(probe(clip, "stream=r_frame_rate"), "30/1");
+  assert.equal(
+    execFileSync("ffprobe", ["-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=nb_read_frames", "-of", "default=nw=1:nk=1", clip], { encoding: "utf-8" }).trim(),
+    "30",
+  );
   assert.equal(probe(clip, "stream=width,height"), "1280\n800");
   assert.equal(probe(clip, "stream=index", "a"), "");
   // The scene draws with them.
@@ -131,7 +157,7 @@ test("--only names a screen the scene does not list", async () => {
 });
 
 test("a route that lands on the sign-in page asks for a saved session", async () => {
-  const cfg = project(false);
+  const cfg = project("none");
   await assert.rejects(
     captureScreens(cfg, "orders-wall", { only: ["list"] }),
     /\/app\/customers needs a signed-in session: run node \S*\.kit[\\/]cli\.ts session first\./,
@@ -147,5 +173,28 @@ test("a project without an app has nothing to capture", async () => {
       message:
         "This project has no app (no baseURL in recording.config.ts): put images or clips in scenes/orders-wall/screens/, or draw the screen in scene.ts.",
     },
+  );
+});
+
+test("an expired session that lands on its sign-in page asks for the session again", async () => {
+  await assert.rejects(
+    captureScreens(project("expired"), "orders-wall", { only: ["list"] }),
+    /\/app\/customers needs a signed-in session: run node \S*\.kit[\\/]cli\.ts session first\./,
+  );
+});
+
+test("a screen with a password field at its own route is captured, with or without a session", async () => {
+  const screen = { id: "password", route: "/account/password", size: { width: 600, height: 400 } };
+  for (const session of ["valid", "none"] as const) {
+    const files = await captureScreens(project(session, [screen]), "orders-wall", { only: ["password"] });
+    assert.deepEqual(files.map((f) => path.basename(f)), ["password.png"], session);
+    assert.deepEqual(pngSize(files[0]!), { width: 1200, height: 800 });
+  }
+});
+
+test("a route the app sends to another origin is refused as outside the app", async () => {
+  await assert.rejects(
+    captureScreens(project("valid", [{ id: "sso", route: "/sso" }]), "orders-wall", { only: ["sso"] }),
+    { message: `/sso sent the browser to ${site.idpUrl}, outside the app.` },
   );
 });

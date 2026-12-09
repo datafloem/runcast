@@ -33,7 +33,7 @@ export function sceneHash(dir: string): string {
   return hash.digest("hex").slice(0, 16);
 }
 
-/** One step of a screen's clip: what the recorded app does before and while it is captured. */
+/** One step of a screen: what the app does before it is captured (a clip covers `clip` seconds after the steps). */
 export type ScreenAction = { click: string } | { fill: string; value: string } | { press: string } | { wait: number };
 
 /** An app screen shown in a 3D scene: the route it is recorded at, and what happens there. JSON-only data. */

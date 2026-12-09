@@ -23,7 +23,8 @@ function trimSlash(path: string): string {
   return path.replace(/\/+$/, "");
 }
 
-function onSignInPath(url: URL, signIn: SignIn): boolean {
+/** The URL is the sign-in page learnt when the session was saved, or a page below it. */
+export function onSignInPath(url: URL, signIn: SignIn): boolean {
   if (url.origin !== signIn.origin) return false;
   const path = trimSlash(url.pathname);
   const pattern = trimSlash(signIn.pathPattern);
