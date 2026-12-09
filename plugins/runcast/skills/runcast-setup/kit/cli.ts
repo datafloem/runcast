@@ -517,9 +517,10 @@ function script(parts: Array<string>, extra: Array<string>): void {
  * the terminal, are passed on, so stopping this process (an agent harness,
  * CI, `kill <pid>`) stops the command and what it runs (Blender, Chrome).
  * A Ctrl-C in the terminal already reaches the command (same process group):
- * passing it on again would make Playwright quit without cleaning up. On
- * Windows, where signals do not apply, the command is killed if this
- * process exits first.
+ * passing it on again would make Playwright quit without cleaning up. If
+ * this process exits while the command still runs (an error; on Windows,
+ * where signals do not apply), the command is killed; a hard kill of this
+ * process (SIGKILL, a closed console) cannot do that.
  */
 function run(
   file: string,

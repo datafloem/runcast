@@ -22,6 +22,8 @@ const RUN_PY = path.resolve(import.meta.dirname, "..", "blender", "run.py");
 const SHOWN = /^(BAKE|BUILD|Error|Traceback)/;
 /** Lines kept to show when Blender fails without saying why. */
 const TAIL = 20;
+/** How long a stopped Blender gets to quit on SIGTERM before SIGKILL (ms). */
+const KILL_GRACE_MS = 2_000;
 
 /**
  * Where Blender may be, in order: the BLENDER setting, `blender` on PATH,
@@ -148,22 +150,33 @@ export async function sceneAssets(
  * Runs Blender, showing only the kit's lines and errors (the whole of a
  * traceback). Stopping this process stops Blender too: a SIGINT or SIGTERM
  * sent to node alone (a harness, CI, `kill <pid>`) would otherwise leave it
- * baking for minutes.
+ * baking for minutes. Either signal sends Blender SIGTERM (background Blender
+ * only notes a first SIGINT), SIGKILL after KILL_GRACE_MS or on a second
+ * signal; node then exits 130 (SIGINT) or 143 (SIGTERM) once Blender is gone.
+ * Should node exit any other way first, Blender gets SIGTERM.
  */
 function runBlender(blender: string, args: Array<string>, cwd: string): Promise<{ built: boolean; status: number | null }> {
   return new Promise((resolve, reject) => {
     const child = spawn(blender, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
-    const stopOn = (signal: NodeJS.Signals, code: number) => () => {
-      child.kill(signal);
-      process.exit(code);
+    let stopping: number | undefined;
+    let force: NodeJS.Timeout | undefined;
+    const stopOn = (code: number) => () => {
+      if (stopping !== undefined) {
+        child.kill("SIGKILL");
+        return;
+      }
+      stopping = code;
+      child.kill("SIGTERM");
+      force = setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS);
     };
-    const onInt = stopOn("SIGINT", 130);
-    const onTerm = stopOn("SIGTERM", 143);
-    const onExit = () => child.kill();
-    process.once("SIGINT", onInt);
-    process.once("SIGTERM", onTerm);
+    const onInt = stopOn(130);
+    const onTerm = stopOn(143);
+    const onExit = () => child.kill("SIGTERM");
+    process.on("SIGINT", onInt);
+    process.on("SIGTERM", onTerm);
     process.once("exit", onExit);
     const release = () => {
+      clearTimeout(force);
       process.off("SIGINT", onInt);
       process.off("SIGTERM", onTerm);
       process.off("exit", onExit);
@@ -196,6 +209,7 @@ function runBlender(blender: string, args: Array<string>, cwd: string): Promise<
     });
     child.on("close", (status) => {
       release();
+      if (stopping !== undefined) process.exit(stopping);
       if ((!built || status !== 0) && !shownError) for (const line of tail) console.error(line);
       resolve({ built: built && status === 0, status });
     });

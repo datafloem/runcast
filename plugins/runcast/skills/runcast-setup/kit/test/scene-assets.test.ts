@@ -138,14 +138,24 @@ function linkedProject(name: string, files: Record<string, string>): ProjectConf
   return cfg;
 }
 
-/** Stops `scene assets` (run as `argv`) while a sleeping Blender stand-in builds; the stand-in must go too. */
-async function stopsBlender(name: string, argv: (cfg: ProjectConfig) => Array<string>): Promise<void> {
+/**
+ * Stops `scene assets` (run as `argv`) with `signal` while a Blender stand-in
+ * builds; the stand-in must go too, and node exits with `code`. `traps`: shell
+ * traps the stand-in sets (it then waits in a loop instead of exec sleep).
+ */
+async function stopsBlender(
+  name: string,
+  argv: (cfg: ProjectConfig) => Array<string>,
+  opts: { signal?: NodeJS.Signals; code?: number; traps?: string } = {},
+): Promise<void> {
+  const { signal = "SIGTERM", code = 143, traps } = opts;
   // A Blender stand-in: answers --version, then sleeps on the build (its pid in a file).
   const pidFile = path.join(dir, `${name}.pid`);
   const fake = path.join(dir, `${name}-blender.sh`);
+  const wait = traps ? `${traps}\nwhile :; do sleep 0.1; done\n` : "exec sleep 60\n";
   writeFileSync(
     fake,
-    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "Blender 9.9"; exit 0; fi\necho $$ > "${pidFile}"\nexec sleep 60\n`,
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "Blender 9.9"; exit 0; fi\necho $$ > "${pidFile}"\n${wait}`,
     { mode: 0o755 },
   );
   const cfg = linkedProject(name, { "scenes/shop/set/build.py": BUILD });
@@ -165,8 +175,8 @@ async function stopsBlender(name: string, argv: (cfg: ProjectConfig) => Array<st
   try {
     assert.ok(await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf-8").trim() !== "", 20_000), "the stand-in started");
     pid = Number(readFileSync(pidFile, "utf-8").trim());
-    child.kill("SIGTERM");
-    assert.equal(await exited, 143);
+    child.kill(signal);
+    assert.equal(await exited, code);
     const alive = () => {
       try {
         process.kill(pid, 0);
@@ -194,6 +204,23 @@ test("stopping scene assets stops Blender", { skip: process.platform === "win32"
 
 test("stopping the kit's command line stops scene assets and Blender", { skip: process.platform === "win32" }, async () => {
   await stopsBlender("stopped-cli", (cfg) => [path.join(cfg.dir, ".kit", "cli.ts"), "scene", "assets", "shop"]);
+});
+
+// Background Blender only sets a break flag on the first SIGINT ("press ^C again").
+const BLENDER_LIKE_CTRL_C = `trap 'if [ -n "$seen" ]; then exit 130; fi; seen=1' INT`;
+
+test("a SIGINT to the command line stops a Blender that ignores the first Ctrl-C", { skip: process.platform === "win32" }, async () => {
+  await stopsBlender("sigint-cli", (cfg) => [path.join(cfg.dir, ".kit", "cli.ts"), "scene", "assets", "shop"], {
+    signal: "SIGINT",
+    code: 130,
+    traps: BLENDER_LIKE_CTRL_C,
+  });
+});
+
+test("a Blender that ignores SIGTERM is killed after a short grace", { skip: process.platform === "win32" }, async () => {
+  await stopsBlender("sigterm-ignored", (cfg) => [path.join(cfg.dir, ".kit", "cli.ts"), "scene", "assets", "shop"], {
+    traps: `${BLENDER_LIKE_CTRL_C}\ntrap '' TERM`,
+  });
 });
 
 test("the command line passes a command's exit code through", { skip: process.platform === "win32" }, () => {
