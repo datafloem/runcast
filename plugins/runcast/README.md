@@ -59,15 +59,20 @@ your computer, only when you or your assistant run the command named.
   removes the others.
 - Creates the recording folder in your project (default `tests/recording/`)
   from templates, links `tests/recording/.kit` to the runtime and adds `.kit`
-  to that folder's `.gitignore`.
+  to that folder's `.gitignore`. `setup --no-app` (a film of scenes and
+  title cards, for a product with no web app to record) writes no sign-in
+  files: no login helper, step or scenario, and no account lines in
+  `.env.example`. It deletes nothing: over an existing app project (only
+  with `--force`) it names the sign-in files left for you to delete.
 - Downloads nothing else. If you choose Playwright's Chromium instead of
   Chrome, you run Playwright's own install command, which downloads it.
 
 **Connects to**
 
-- **Your app**, at the base URL in `recording.config.ts`, in the browser that
-  Playwright drives, signed in with the test account you put in
-  `tests/recording/.env.local`, or with the saved session (`REC_SESSION=1`).
+- **Your app**, at the base URL in `recording.config.ts`, if the project
+  has one, in the browser that Playwright drives, signed in with the test
+  account you put in `tests/recording/.env.local`, or with the saved session
+  (`REC_SESSION=1`).
   `explore` opens only URLs under that base URL and follows only links
   under it (read-only: no clicks, typing or form submits); a page that
   redirects elsewhere (a sign-in provider) is recorded where it lands. With
@@ -83,6 +88,10 @@ your computer, only when you or your assistant run the command named.
   on another origin or on the sign-in page; by then the browser may already
   have sent that request. The app's pages load what they normally load, as
   in recordings. No other command opens the app for a scene.
+  A project with no app (no base URL, `setup --no-app`) opens no app:
+  `explore`, `session` (except `session --clear`) and `scene screens`
+  refuse to run, and a scenario's `open` step fails before it loads any
+  page.
 - **The kit's own local pages**, in that same browser, in video mode and
   rehearsal (and, for scenes, `scene preview` / `scene render` /
   `scene check` / `scene still` / `scene screens`, test runs, and `render` when a video's

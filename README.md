@@ -108,8 +108,8 @@ Under the hood:
 | **Google Chrome**     | The browser that is driven and recorded      | Install from [google.com/chrome](https://www.google.com/chrome/). On ARM Linux, see Troubleshooting |
 | **ffmpeg**            | Rendering and voice-over                     | macOS: `brew install ffmpeg` · Debian/Ubuntu: `sudo apt install ffmpeg` · Windows: `winget install Gyan.FFmpeg` |
 | **Xvfb** (Linux, screen capture only) | A virtual screen for `REC_CAPTURE=screen` on machines with no display | `sudo apt install xvfb`                                              |
-| **Your app running**  | The kit opens it in the browser              | Start your dev server as usual (for example `npm run dev`)                                          |
-| **A test account**    | For the sign-in step                         | A user name and password for your app. They go in a local file, never in the chat                   |
+| **Your app running**  | The kit opens it in the browser              | Start your dev server as usual (for example `npm run dev`). Not needed for a film with no app       |
+| **A test account**    | For the sign-in step                         | A user name and password for your app. They go in a local file, never in the chat. Not needed for a film with no app |
 
 Platforms:
 
@@ -188,6 +188,9 @@ folder and run setup by hand:
 
 Open your app's project in your AI tool and follow these steps. In each one
 you either type a request to the assistant or run a command.
+
+No web app to record? See [No app? Make a 3D film](#no-app-make-a-3d-film)
+below.
 
 ### 1. Set up recordings
 
@@ -338,6 +341,40 @@ small credentials file. You sign in yourself in your own browser. The
 assistant drafts the title, description and tags for your approval, suggests
 "unlisted" over "public", and uploads only after you say yes.
 
+### No app? Make a 3D film
+
+Your product may have no web app to show: a service, a device, an API. You
+can still make a video of it, a film of animated 3D scenes between title
+cards. Open the product's project (or an empty folder) and tell your
+assistant:
+
+> Set up a film project for this product. There is no app to record.
+
+The assistant runs setup with `--no-app` (with a copied plugin folder, add
+`--no-app` to the setup command yourself). There is no test account and no
+sign-in, and you need no `.env.local`. The recording folder gets a starter
+film, `scenarios/film.spec.ts`: an opening card with your product's name, a
+short 3D scene (`scenes/opening/`) with the name as its headline, and a
+closing card. Check it and render it:
+
+```bash
+node tests/recording/.kit/cli.ts doctor
+node tests/recording/.kit/cli.ts test film
+node tests/recording/.kit/cli.ts video film --render
+```
+
+```text
+tests/recording/videos/film.mp4
+```
+
+3D scenes are drawn by your computer's graphics chip, frame by frame, so
+rendering takes a minute or more; `doctor` shows which chip is used (with
+none, set `REC_ALLOW_SOFTWARE=1` in `.env.local`: it works, far more
+slowly). The scenes fill the whole frame. Then ask your assistant for the
+scenes you want ("Add a scene that shows how an order travels from the shop
+to the customer") and render again; a voice-over (step 7) and YouTube
+(step 8) work as for an app.
+
 ## Everyday commands
 
 Run these from your project's root folder. If your recording folder is not
@@ -437,6 +474,9 @@ tests/recording/
   .captures/            the latest video recording of each scenario (git-ignored)
   videos/ narration/ .results/   output (git-ignored)
 ```
+
+A film project with no app (`--no-app`) has the same folder with a
+`scenes/` folder for its scenes, and no sign-in helper, step or scenario.
 
 Commit the recording folder. The ignored files stay on each person's
 computer. After someone clones the project, setup recreates the `.kit` link

@@ -12,6 +12,8 @@ ElevenLabs voice-over fitted to the steps when rendering.
 It is app-agnostic. An app adds a **recording folder** (default
 `tests/recording/`) with its own config, helpers, steps, scenarios and
 `PROJECT.md`; AI assistants plan and write scenarios with the kit's skills.
+A product with no web app to record gets a film of scenes and title cards
+instead (see Projects with no app).
 
 > **AI assistants:** if the project has no `recording.config.ts` yet, follow
 > the `runcast-setup` skill.
@@ -92,6 +94,8 @@ Setup:
 
 Without the plugin, add `--skills .claude/skills,.agents/skills` to copy the
 skills where Claude Code, Codex and other Agent Skills tools find them.
+`--no-app` instead of `--base-url` sets up a film project with no app (see
+Projects with no app).
 
 The AI then reads the app's code and fills in `recording.config.ts`, the login
 helper and step, and `PROJECT.md` (screen map, forms, selectors, known
@@ -100,6 +104,61 @@ new demo video" (`runcast-plan`).
 
 Everything else runs through the link: `node tests/recording/.kit/cli.ts <command>`.
 A project may add npm scripts for these, but needs none.
+
+### Projects with no app
+
+For a product with no web app to record (a service, a device, an API), a
+project is a film of scenes and title cards. Set it up with `--no-app`:
+
+```bash
+node <plugin>/skills/runcast-setup/kit/cli.ts setup --no-app --dir tests/recording --name "Orders Film"
+```
+
+- **What it writes.** The recording folder as above, with no-app versions
+  of some files: `recording.config.ts` with the name and brand only (no
+  `baseURL`, `locale` or `localStorage`); `steps/index.ts` exporting
+  `scene` and `hold`; an empty `helpers/index.ts`; a `PROJECT.md` about the
+  product (brand, words, audience, claims true today, scene catalog), not
+  screens; `README.md` and `AGENTS.md` for films; `.env.example` without the
+  account, base URL, session or app-only settings. There are no sign-in
+  files (`helpers/auth.ts`, `steps/auth.ts`, `scenarios/login.spec.ts`).
+  The starter film, `scenarios/film.spec.ts`, is an intro card, the 3D
+  scene `scenes/opening/` (blocks in the brand colour rising, with the
+  product's name as its headline: `steps.scene({ name: "opening", headlines: true })`)
+  and an outro card. `node tests/recording/.kit/cli.ts video film --render`
+  writes `videos/film.mp4`.
+- **Refused.** `--no-app` with `--base-url`. `--no-app` in a folder whose
+  `recording.config.ts` has a `baseURL`, unless `--force`: setup keeps a
+  project's own files, so without it the project would stay an app project.
+  With `--force` the no-app files are written over the project's, and setup
+  (which deletes nothing) names the sign-in files left to delete; the old
+  login scenario fails once `steps/index.ts` no longer exports `login`.
+- **What runs:** `test` (each scene's contract; a 3D scene's bundle is built
+  and checked, no frames drawn), `rehearsal`, `video`, `render`, every
+  `scene` command except `scene screens`, `narration` and `youtube`.
+- **What needs the app** fails with "This project has no app
+  (recording.config.ts has no baseURL): …" and what to do instead:
+  `steps.open()` (even with an absolute URL; as the first step it fails
+  before the recording starts), `explore`, `session` and `session --manual`
+  (`session --clear` still works) and `scene screens` (put the pictures in
+  `scenes/<name>/screens/`, or draw the screen in `scene.ts`). There is no
+  start-up `localStorage` and no saved session: `REC_SESSION=1` is ignored.
+  `doctor` prints `✓ No app: scenes and cards only` and does not ask for
+  `.env.local` (it is optional: settings, an ElevenLabs key). In an app
+  project, an `APP_BASE_URL` that is set but empty would make it a project
+  with no app at run time: `doctor` marks it ✗.
+- **Full-bleed.** A project with no app renders without the video's
+  background and rounded frame: scenes fill the frame (as `scene render
+  --bare`), and so does `scene preview`. `scene render` stays framed unless
+  `--bare`. Title cards look the same either way; captions stay where they
+  are.
+- **Headlines or captions.** A 3D scene's headline sits in the bottom safe
+  area, where a landscape caption sits too: a film uses one or the other
+  (headlines for a film with no voice-over), not both.
+- **Project code.** `ProjectConfig.baseURL` is optional (`string |
+  undefined`): a project helper that reads `project.baseURL` as a string
+  needs a guard. Steps get the address from Playwright's `baseURL`, which is
+  not set with no app.
 
 ### Updating the kit
 
@@ -134,11 +193,15 @@ tab capture:
   `REC_PAGE_WIDTH=1800` and `REC_SCALE=1.68` (`doctor` prints the values
   from the newest screen recording).
 
+Projects with no app made `ProjectConfig.baseURL` optional: project code
+that reads `project.baseURL` as a string needs a guard now (see Projects
+with no app).
+
 ## Project layout
 
 ```
 tests/recording/
-  recording.config.ts   app name, base URL, locale, start-up localStorage, colour scheme, brand
+  recording.config.ts   app name, base URL (none with no app), locale, start-up localStorage, colour scheme, brand
   playwright.config.ts  definePlaywrightConfig(project), nothing else
   kit.ts                re-exports the kit (and Playwright types) from .kit
   .kit                  link to the kit's runtime, made by setup (gitignored)
@@ -220,7 +283,8 @@ Add a scenario name to run one: `node tests/recording/.kit/cli.ts test login`.
      `defaultCameraOptions` in `scripts/video/timeline.ts`.
    - **Cursor:** a drawn arrow, a ripple in the brand colour on clicks.
    - **Look:** 1920×1080, dark background with a brand glow, rounded framed
-     page with a shadow.
+     page with a shadow (a project with no app is full-bleed: see Projects
+     with no app).
    - **Format (optional):** `scenario({ format })` picks the video's shape:
      - `"landscape"` (default): 1920×1080, for YouTube, websites, slides.
      - `"vertical"`: 1080×1920. The page itself is 9:16 in every mode
@@ -289,7 +353,8 @@ Add a scenario name to run one: `node tests/recording/.kit/cli.ts test login`.
      (a draft and a contact sheet of the beats, `.captures/scene-<name>/check/sheet.png`)
      and `scene render <name> [--gif] [--bare]` (`videos/scene-<name>.mp4`, a
      960 px GIF; `--bare`: the scene alone, without the video's background
-     and frame, for articles and websites). Scene and stage pages cannot
+     and frame, for articles and websites; a page whose shape differs from
+     the frame's is cropped to it, not stretched). Scene and stage pages cannot
      reach the network: the kit blocks every request they make. A scene
      with `seek(ms)` is a 3D scene, captured frame by frame (see 3D scenes).
 3. Re-render without recording again: `node tests/recording/.kit/cli.ts render <scenario>`.
@@ -808,7 +873,9 @@ seeded `localStorage` wins); the `session` command itself always signs in.
 Scenarios of such projects start with `steps.open({ path })` instead of
 `steps.login()`; a project without a login scenario starts from
 `templates/session/start.spec.ts`. When a run lands on the sign-in page it
-stops with "the saved session has expired": save it again.
+stops with "the saved session has expired": save it again. A project with
+no app has nothing to sign in to: `session` refuses to run there (except
+`--clear`).
 
 ## Writing scenarios
 
@@ -958,7 +1025,7 @@ The full rules are in the `runcast-scenario` skill (`skills/runcast-scenario/SKI
 | `REC_WIN_GRABBER`                           | auto               | Screen capture on Windows: `ddagrab` or `gdigrab`; auto tries `ddagrab` first |
 | `REC_CAPTURE_OFFSET`                        | `0,0`              | Screen capture: moves the recorded area by `x,y` screen pixels, when a window frame shifts the page |
 | `REC_CHANNEL`                               | `chrome`           | Browser: `chrome` (Google Chrome) or `chromium` (Playwright's) |
-| `REC_SESSION`                               | —                  | `1`: every scenario and `explore` start from the saved session (`.auth/session.json`) |
+| `REC_SESSION`                               | —                  | `1`: every scenario and `explore` start from the saved session (`.auth/session.json`); ignored with no app |
 | `REC_XVFB_SIZE`                             | `1920x1080`        | Screen capture on Linux without a screen: the Xvfb page area, in CSS pixels |
 | `REC_XVFB_SCALE`                            | `1`                | Screen capture on Linux without a screen: `2` draws the page at 2x, like Retina |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | —                  | For `node tests/recording/.kit/cli.ts narration generate`      |
