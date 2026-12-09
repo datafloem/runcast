@@ -23,7 +23,7 @@ It is app-agnostic. An app adds a **recording folder** (default
 | `cli.ts`                            | The one command line: `setup`, `doctor`, `test`, `rehearsal`, `video`, `render`, `scene`, `explore`, `session`, `narration`, `youtube` |
 | `core/`                             | The engine: `rec` (cursor, capture, modes), `scenario()`, project and Playwright config                 |
 | `scripts/video/`                    | Recording run (`run.ts`), renderer (`render.ts`), camera (`timeline.ts`)                                |
-| `scripts/scene.ts`                  | A scene alone: `scene preview` (draft + beats sheet), `scene render` (MP4, GIF), and for 3D scenes `scene check` and `scene still` |
+| `scripts/scene.ts`                  | A scene alone: `scene preview` (draft + beats sheet), `scene render` (MP4, GIF), and for 3D scenes `scene check`, `scene still` and `scene screens` |
 | `core/scene3d/`                     | The browser runtime of 3D scenes (three.js, camera, look, effects); see 3D scenes                       |
 | `examples/scene-3d/`                | A complete 3D scene built in code, `order-journey`, to copy into a project's `scenes/`                  |
 | `scripts/explore/`                  | `explore`: read-only snapshots of the app's pages, the structure baseline and `--diff`                  |
@@ -321,15 +321,17 @@ for a 3D film without voice-over; that is a separate capture,
 | ------------------------------- | ---------------------------------------------------------------------------------------- |
 | `index.html`                    | The page: `<script src="scene.bundle.js"></script>`                                      |
 | `scene.ts`                      | The scene, with `defineScene3d` (below)                                                  |
-| `assets/`, `screens/`, `fonts/` | Files the scene reads, inlined into the bundle                                           |
-| `reference/`                    | Images the set is modelled after: never inlined into the bundle, not part of the scene's hash (changing one records nothing again) |
-| `scene.bundle.js`               | Built by the kit from `scene.ts` before each check, still or capture; gitignored (`*.bundle.js`) |
+| `assets/images/`                | Images shown in the world (a logo, photos, illustrations, surface textures), read with `imageTexture`; inlined into the bundle |
+| `reference/`                    | Images the set is modelled after (an asset sheet, concept art, photos of a real place or product): a guide for shapes, proportions, colours and props, never drawn into the frame. Never inlined into the bundle, not part of the scene's hash (changing one records nothing again) |
+| `screens/`                      | Pictures for monitors, read with `screenTexture`: captured from the app by `scene screens`, or supplied; inlined into the bundle |
+| `assets/`, `fonts/`             | Other files the scene reads, inlined into the bundle                                     |
+| `scene.bundle.js`               | Built by the kit from `scene.ts` before each check, still, capture or `scene screens`; gitignored (`*.bundle.js`) |
 
 A set shared by several scenes lives in `worlds/<world>/` (`assets/`, and
 `reference/` as above). A scene names it with a string literal,
-`world: "<world>"`, and reads its files as `world/assets/…`. The world's
-files are part of the scene's hash: changing them records every scene that
-uses it again.
+`world: "<world>"`, and reads its files as `world/assets/…` (images as
+`world/assets/images/…`). The world's files are part of the scene's hash:
+changing them records every scene that uses it again.
 
 **The contract with `seek`.** `defineScene3d` sets
 `window.runcastScene = { duration, beats, start, seek }`: `seek(ms)` draws
@@ -371,19 +373,21 @@ defineScene3d({
 });
 ```
 
-A complete scene in code alone, with a counter, a shelf, a travelling order,
-tags and headlines, is in `.kit/examples/scene-3d/order-journey/`: copy the
-folder to `scenes/order-journey/` and run `scene check order-journey`.
+A complete scene in code alone, with a counter and its monitor (a drawn
+order list), a shelf, a travelling order, tags and headlines, is in
+`.kit/examples/scene-3d/order-journey/`: copy the folder to
+`scenes/order-journey/` and run `scene check order-journey`.
 
 | Export                                                         | What                                                                                   |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `defineScene3d({ duration, beats, camera, build, update?, headlines?, world?, background?, look? })` | Sets the contract; `build(ctx)` once before the first frame, `update(t, ctx)` on every frame |
+| `defineScene3d({ duration, beats, camera, build, update?, headlines?, screens?, world?, background?, look? })` | Sets the contract; `build(ctx)` once before the first frame, `update(t, ctx)` on every frame; `screens` lists the app screens `scene screens` captures (below) |
 | `THREE`                                                        | three.js                                                                               |
 | `cameraAt`, `span`                                             | Camera keys `{ t, pos, look, fov, focus?, aperture?, hold? }` on a smooth path; `span(t, a, b)` eases from 0 to 1 between two times |
 | `room`, `floor`, `block`, `desk`, `screen`, `rack`, `daylight` | A set in code and soft daylight                                                        |
 | `glowPoints`, `braid`, `arc`, `lightLine`                      | Effects, each `{ object, update }` (add `object` to the scene). `glowPoints`, `braid` and `arc` take `show: [from, to]`; `lightLine` takes `from` and `to` |
 | `tag`                                                          | A label in the scene, turned to the camera                                             |
 | `screenTexture`, `drawnScreen`                                 | A picture for `screen({ texture })`: a file in `screens/`, or a canvas drawn from t (below) |
+| `imageTexture`, `picture`                                      | A supplied image as a texture, and hung on a wall as a poster, sign or logo (below)    |
 | `fileBytes`, `hasFile`, `imageBitmap`, `blobUrl`               | The bundled files: `fileBytes("assets/shelf.png")`, a world's as `world/assets/…`      |
 | `mulberry32`                                                   | Seeded random numbers (also `rng(seed)` in the context)                                |
 | `LAYER_SOLID`, `LAYER_GLASS`, `LAYER_FX`                       | Layers: solids (ambient occlusion, depth of field), glass, effects (bloom)             |
@@ -396,27 +400,91 @@ show with `?headlines`, inside the format's safe area.
 
 **Screens.** A monitor shows a picture with `screen({ width, height,
 texture })`, stretched to its face (give the face the picture's
-proportions). `await screenTexture("orders")` in `build()` reads
-`screens/orders.png`, `.jpg` or `.webp` (a still) or `screens/orders.webm`
-or `.mp4` (a clip), and fails with the file to add when there is none. A
-clip never plays: before every frame it is seeked to the centre of its
-frame at scene time t, and holds its last frame past its end, so frames
-stay the same on every run; its frame rate is `screenTexture(id, { fps })`,
-default 30 (the browser cannot read it from the file). Use `.webm` (VP9):
-an `.mp4` (H.264) plays only in Google Chrome, not in Playwright's Chromium.
-`drawnScreen({ width, height, draw(ctx, t) })` is a canvas of that many
-pixels, cleared and drawn again from t on every frame, for a screen that
-moves with the story.
+proportions). The picture comes from one of three places:
+
+- **The app**, captured by the kit. The scene lists the screens in its
+  contract, and `scene screens <name>` records them into `screens/`:
+
+  ```ts
+  defineScene3d({
+    // …
+    screens: [
+      { id: "orders", route: "/orders" },
+      { id: "new-order", route: "/orders/new", size: { width: 1280, height: 800 }, clip: 4,
+        steps: [{ fill: '[name="email"]', value: "ada@example.com" }, { click: 'button[type="submit"]' }] },
+    ],
+  });
+  ```
+
+  `id` is a word (letters, digits, `-`, `_`) and names the file; `route` is
+  a path in the app starting with `/`, joined under the project's base URL
+  (`//…` and `..` are refused); `size` is the page size in CSS pixels
+  (default the project's page size; headless Chrome cannot make a window
+  narrower than about 500 pixels); `steps` run in order before the capture:
+  `{ click }` and `{ fill, value }` take a selector, `{ press }` a key,
+  `{ wait }` milliseconds. Without `clip` the screen is a still,
+  `screens/<id>.png`, at device scale 2. With `clip` (seconds, up to 20) it
+  is that many seconds of the page **after** the steps, recorded with tab
+  capture and saved as `screens/<id>.webm` (VP9, 30 fps, no sound).
+- **A file you supply**: put `screens/<id>.png`, `.jpg`, `.webp`, `.webm`
+  or `.mp4` in the scene's folder (for a project without an app, or a
+  screen the kit cannot reach).
+- **Drawn in the scene**: `drawnScreen({ width, height, draw(ctx, t) })` is
+  a canvas of that many pixels, cleared and drawn again from t on every
+  frame, for a screen that moves with the story (the example's order list).
+
+`await screenTexture("orders")` in `build()` looks for `screens/orders.png`,
+`.jpg`, `.webp`, `.webm` and `.mp4`, in that order (a still wins over a
+clip), and fails with the file to add, or the `scene screens` command to
+run, when there is none. A clip never plays: before every frame it is
+seeked to the centre of its frame at scene time t, and holds its last frame
+past its end, so frames stay the same on every run; its frame rate is
+`screenTexture(id, { fps })`, default 30 (the browser cannot read it from
+the file). Use `.webm` (VP9): an `.mp4` (H.264) plays only in Google
+Chrome, not in Playwright's Chromium.
+
+**Images.** Two folders hold pictures, for different jobs:
+
+- `assets/images/` (or `worlds/<world>/assets/images/`): images **shown in
+  the world**, such as the project's logo on a wall, product or team
+  photos, illustrations, or a wood, concrete or fabric texture. PNG, JPEG
+  or WebP (PNG for transparency); SVG is refused, so export it as a PNG
+  (2048 pixels wide is plenty). `await imageTexture("assets/images/logo.png")`
+  in `build()` gives a texture for any material's `map`;
+  `imageTexture(path, { repeat: [4, 2] })` tiles it across a surface, and
+  `color: false` reads data such as a roughness map. `picture({ texture,
+  width, at?, turn?, frame? })` hangs it as a poster, sign or logo: a plane
+  `width` metres wide at the image's own proportions, transparent areas
+  clear, with an optional thin frame. Images are inlined into the bundle.
+- `reference/` (or `worlds/<world>/reference/`): images the set is
+  **modelled after**, never drawn into the frame. They guide the shapes,
+  proportions, colours, materials and props of the set in code. They stay
+  out of the bundle and the scene's hash.
 
 **Commands** (on a 2D scene, `check` and `still` say it is one and stop):
 
 ```bash
+node tests/recording/.kit/cli.ts scene screens orders          # capture the app screens the scene lists into screens/
 node tests/recording/.kit/cli.ts scene check orders            # the same frame three times, time per frame
 node tests/recording/.kit/cli.ts scene still orders --at 1500  # one frame: .captures/scene-orders/still-1500.png
 node tests/recording/.kit/cli.ts scene preview orders          # draft capture, beats sheet, draft MP4
 node tests/recording/.kit/cli.ts scene render orders           # full quality: videos/scene-orders.mp4
 ```
 
+- `scene screens <name> [--only a,b]` opens the running app at the base
+  URL in headless Chrome, signed in from the saved session (`session`) when
+  there is one, and captures the screens the scene lists (or only those
+  named) into `screens/`. It opens only the listed routes, under the base
+  URL, and stops when a page or a step lands outside the app (on another
+  origin, or on the sign-in page: save the session first); the request may
+  already have been sent by then. The pages load what they normally load.
+  A captured id's other files in `screens/` (`<id>.png`, `.jpg`, `.webp`,
+  `.webm`, `.mp4`) are removed, so the new capture is the one shown; each
+  is printed. Screens captured before a failing one stay. Only this command
+  opens the app for a scene: a scene does not change when the app does
+  until you capture again (a new capture changes the scene's files, so its
+  next render records it again). Commit `screens/` with the scene if you wish;
+  the pictures show what the app showed (nothing is blurred).
 - `scene check <name>` draws the frame in the middle of the longest beat
   three times, with other frames between, and fails unless all three are
   identical (`state leaks between frames: …`). It prints the renderer, the

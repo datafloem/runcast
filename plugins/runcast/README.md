@@ -72,9 +72,18 @@ your computer, only when you or your assistant run the command named.
   `explore --headed` and `session --manual`, you browse in a visible Chrome,
   and the kit records the pages you open there. As in any browser, the pages
   themselves load what they load.
+  `scene screens <name>` opens only the routes that 3D scene lists in its
+  `screens`, each joined under the base URL (routes starting with `//` or
+  containing `..` are refused), in headless Chrome signed in with the saved
+  session (`.auth/session.json`) when there is one; the session goes only
+  to your app in that browser. It runs only the steps the scene lists
+  (clicks, typing, key presses, waits) and stops when a page or a step lands
+  on another origin or on the sign-in page; by then the browser may already
+  have sent that request. The app's pages load what they normally load, as
+  in recordings. No other command opens the app for a scene.
 - **The kit's own local pages**, in that same browser, in video mode and
   rehearsal (and, for scenes, `scene preview` / `scene render` /
-  `scene check` / `scene still`, test runs, and `render` when a video's
+  `scene check` / `scene still` / `scene screens`, test runs, and `render` when a video's
   scene is new or changed): the recorder (`core/recorder.html` in the runtime folder, opened as
   a `file://` page) records the app's tab and hands the video to the kit
   inside the browser; the stage (`core/stage/*.html`: a blank page, a
@@ -85,7 +94,8 @@ your computer, only when you or your assistant run the command named.
   in an unrecorded page to read its length and beats. A 3D scene (one with
   `seek`) is opened as a `file://` page in a separate headless Chrome with
   WebGL on the GPU (in software only with `--allow-software` or
-  `REC_ALLOW_SOFTWARE=1`); its own files are inlined in its
+  `REC_ALLOW_SOFTWARE=1`; `scene screens` opens it only to read its list of
+  screens); its own files are inlined in its
   `scene.bundle.js`, and like a 2D scene it may show your project's logo
   from a local file (`--runcast-logo`). The kit blocks every
   network request from the stage and scene pages; the recorder loads nothing. Files a step
@@ -125,7 +135,15 @@ your computer, only when you or your assistant run the command named.
   `worlds/<world>/`, a 3D set several scenes share. For a 3D scene the kit
   builds `scenes/<name>/scene.bundle.js` from its `scene.ts`, with the
   files under its `assets/`, `screens/` and `fonts/` (and its world's
-  `assets/`) inlined (gitignored). `scenes/<name>/reference/` (and
+  `assets/`) copied into it, on your computer only (gitignored).
+  `scenes/<name>/assets/images/` (and `worlds/<world>/assets/images/`)
+  holds images you supply to show in the world (a logo, photos,
+  textures). `scenes/<name>/screens/` holds the pictures a 3D scene shows on
+  its monitors: files you supply, or captured from your app by
+  `scene screens` (`<id>.png` stills, `<id>.webm` clips without sound;
+  what the app showed, not blurred or redacted). A capture removes that
+  id's other files there (`<id>.png`, `.jpg`, `.webp`, `.webm`, `.mp4`)
+  and prints each one. `scenes/<name>/reference/` (and
   `worlds/<world>/reference/`) holds images a set is modelled after: on
   your computer, and in your repository if you commit it; never inlined,
   uploaded or sent anywhere.
@@ -178,6 +196,12 @@ your computer, only when you or your assistant run the command named.
   frame is a screenshot of the scene page in headless Chrome, piped to
   ffmpeg into `capture/screen.mp4`, with no sound. Nothing on your screen is
   recorded. `scene check` draws five frames to compare them and keeps none.
+- `scene screens <name>`: a still is a screenshot of your app's page in
+  headless Chrome; a clip is that page's tab, recorded with Chrome's tab
+  capture (picture only, no sound) into a temporary folder in your system's
+  temp folder (`runcast-screen-*`), deleted when the clip is done or fails,
+  and encoded by ffmpeg to `screens/<id>.webm` (through a temporary
+  `<id>.webm.part` beside it). Nothing on your screen is recorded.
 
 ## Learn more
 

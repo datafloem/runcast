@@ -1,6 +1,8 @@
 // Order journey: a 3D scene built in code alone, no model files. A new order
 // waits on the shop counter, travels along a line of light and lands on its
-// warehouse shelf. Three beats, each ending on a camera hold:
+// warehouse shelf. The counter's monitor lists today's orders, drawn from t;
+// #1042 joins the list as the box appears. Three beats, each ending on a
+// camera hold:
 //   counter (0 to 2.5 s), travel (2.5 to 6 s), shelf (6 to 8 s).
 // Every frame is a function of its time: build() makes the set once,
 // update(t) places what moves. The brand colour comes from --runcast-brand.
@@ -9,6 +11,7 @@ import {
   block,
   daylight,
   defineScene3d,
+  drawnScreen,
   floor,
   glowPoints,
   lightLine,
@@ -31,6 +34,15 @@ const START: Vec3 = [COUNTER_X + 0.2, 1.0 + BOX[1] / 2, 0.05];
 // When the order appears, travels and arrives (ms).
 const APPEAR: [number, number] = [400, 1100];
 const TRAVEL: [number, number] = [2900, 5700];
+// Today's orders on the counter's monitor; the last is the box that travels.
+// The footer adds up the rows shown, so its numbers always agree with them.
+const ORDERS = [
+  { id: 1039, customer: "Ada Byrne", items: 2, total: 48.0 },
+  { id: 1040, customer: "Jonas Kell", items: 1, total: 19.9 },
+  { id: 1041, customer: "Rosa Lind", items: 4, total: 112.4 },
+  { id: 1042, customer: "Mila Novak", items: 3, total: 86.5 },
+];
+const NEW_ORDER = 1042;
 
 // Made in build(), placed in update(t).
 let order: THREE.Mesh;
@@ -43,6 +55,53 @@ let shelfTag: Tag;
 function fade(object: THREE.Object3D, a: number): void {
   (object as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = a;
   if (a <= 0.001) object.visible = false;
+}
+
+/** The monitor's order list at t: the new order fades in while its box appears, then counts in the footer. */
+function drawOrders(ctx: CanvasRenderingContext2D, t: number, accent: string): void {
+  ctx.fillStyle = "#f4f2ee";
+  ctx.fillRect(0, 0, 800, 500);
+  ctx.fillStyle = "#1f2630";
+  ctx.font = "600 40px sans-serif";
+  ctx.fillText("Orders today", 40, 70);
+  ctx.font = "28px sans-serif";
+  ctx.fillStyle = "#4b5563";
+  ctx.fillText("Order", 40, 125);
+  ctx.fillText("Customer", 190, 125);
+  ctx.fillText("Items", 500, 125);
+  ctx.textAlign = "right";
+  ctx.fillText("Total", 760, 125);
+  ctx.textAlign = "left";
+  const arrived = span(t, APPEAR[0], APPEAR[1]);
+  ORDERS.forEach((order, row) => {
+    const y = 185 + row * 64;
+    const fresh = order.id === NEW_ORDER;
+    ctx.globalAlpha = fresh ? arrived : 1;
+    if (fresh) {
+      ctx.fillStyle = accent;
+      ctx.fillRect(24, y - 42, 6, 56);
+    }
+    ctx.fillStyle = "#1f2630";
+    ctx.font = `${fresh ? "600 " : ""}30px sans-serif`;
+    ctx.fillText(`#${order.id}`, 40, y);
+    ctx.fillText(order.customer, 190, y);
+    ctx.fillText(String(order.items), 500, y);
+    ctx.textAlign = "right";
+    ctx.fillText(order.total.toFixed(2), 760, y);
+    ctx.textAlign = "left";
+    ctx.globalAlpha = 1;
+  });
+  // The footer counts the new order once its row is in.
+  const shown = ORDERS.filter((order) => order.id !== NEW_ORDER || arrived >= 1);
+  const sum = shown.reduce((total, order) => total + order.total, 0);
+  ctx.fillStyle = "#d9d5ce";
+  ctx.fillRect(40, 440, 720, 2);
+  ctx.fillStyle = "#1f2630";
+  ctx.font = "600 30px sans-serif";
+  ctx.fillText(`${shown.length} orders`, 40, 482);
+  ctx.textAlign = "right";
+  ctx.fillText(sum.toFixed(2), 760, 482);
+  ctx.textAlign = "left";
 }
 
 defineScene3d({
@@ -65,13 +124,14 @@ defineScene3d({
     scene.fog = new THREE.Fog(BACKGROUND, 8, 22);
     scene.add(floor({ size: 60, color: "#4a4f57" }));
 
-    // The shop counter: a light body, a wooden top, a brand stripe and a till.
+    // The shop counter: a light body, a wooden top, a brand stripe and a
+    // monitor whose order list is drawn from t (16:10, like its face).
     scene.add(block({ size: [1.5, 0.95, 0.7], color: "#ece8e1", at: [COUNTER_X, 0.475, 0] }));
     scene.add(block({ size: [1.62, 0.05, 0.8], color: "#7a6450", at: [COUNTER_X, 0.975, 0] }));
     scene.add(block({ size: [1.52, 0.05, 0.02], color: brand.color, at: [COUNTER_X, 0.82, 0.355] }));
-    const till = screen({ width: 0.34, height: 0.22, at: [COUNTER_X - 0.45, 1.0, -0.12], turn: 0.4 });
-    (till.userData["face"] as THREE.MeshBasicMaterial).color.set("#2b3646");
-    scene.add(till);
+    const accent = brand.color.getStyle();
+    const list = drawnScreen({ width: 800, height: 500, draw: (ctx, t) => drawOrders(ctx, t, accent) });
+    scene.add(screen({ width: 0.48, height: 0.3, at: [COUNTER_X - 0.5, 1.0, -0.15], turn: 0.4, texture: list }));
 
     // The warehouse shelf: two uprights, four boards, boxes in seeded sizes.
     const board = 1.9;
