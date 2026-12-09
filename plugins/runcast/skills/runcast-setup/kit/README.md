@@ -149,9 +149,9 @@ node <plugin>/skills/runcast-setup/kit/cli.ts setup --no-app --dir tests/recordi
   with no app at run time: `doctor` marks it ✗.
 - **Full-bleed.** A project with no app renders without the video's
   background and rounded frame: scenes fill the frame (as `scene render
-  --bare`), and so does `scene preview`. `scene render` stays framed unless
-  `--bare`. Title cards look the same either way; captions stay where they
-  are.
+  --bare`), and so do `scene preview` and `scene render`, so a preview looks
+  like the render. Title cards look the same either way; captions stay
+  where they are.
 - **Headlines or captions.** A 3D scene's headline sits in the bottom safe
   area, where a landscape caption sits too: a film uses one or the other
   (headlines for a film with no voice-over), not both.
@@ -679,6 +679,9 @@ node tests/recording/.kit/cli.ts scene render orders           # full quality: v
   `<name>@headlines` (`.captures/scene-<name>@headlines/`,
   `videos/scene-<name>@headlines.mp4`).
 - `--allow-software`: lets WebGL run in software for this run (see GPU).
+- `<name>` comes right after the command and is the scene's folder name in
+  `scenes/` (or the world's in `worlds/`): letters, digits, `-` and `_`.
+  A path, or a flag in its place, is refused.
 
 **Frames.** Every frame is drawn at the video's output size (1920×1080,
 vertical 1080×1920), whatever the page size: the device scale is set to

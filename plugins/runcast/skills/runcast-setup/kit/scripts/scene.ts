@@ -51,19 +51,29 @@ const { resolveFormat, recordsVertically, VERTICAL_PAGE } = await import("../cor
 const KIT_CMD = kitCommand(project.dir);
 
 const [command, name, ...flags] = process.argv.slice(2);
+const USAGE = [
+  `Usage: ${KIT_CMD} scene preview <name> [--headlines] [--allow-software]`,
+  `       ${KIT_CMD} scene render <name> [--gif] [--bare] [--headlines] [--allow-software]`,
+  `       ${KIT_CMD} scene check <name> [--allow-software]`,
+  `       ${KIT_CMD} scene still <name> --at <ms> [--headlines] [--allow-software]`,
+  `       ${KIT_CMD} scene screens <name> [--only a,b]`,
+  `       ${KIT_CMD} scene assets <name> [--world] [--no-bake]`,
+].join("\n");
+// The name comes first; it is a folder in scenes/ (or worlds/), never a path.
+if (name?.startsWith("-")) {
+  console.error(`${JSON.stringify(name)} is not a scene name: the name comes first, like scene ${command ?? "preview"} shop ${name}.\n${USAGE}`);
+  process.exit(1);
+}
+if (name !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) {
+  console.error(
+    `${JSON.stringify(name)} is not a scene name: a scene is a folder in scenes/ named with letters, digits, - and _ (like order-journey), not a path.`,
+  );
+  process.exit(1);
+}
 const at = atFlag(flags);
 const only = onlyFlag(flags);
 if (!["preview", "render", "check", "still", "screens", "assets"].includes(command ?? "") || !name || (command === "still" && at === undefined)) {
-  console.error(
-    [
-      `Usage: ${KIT_CMD} scene preview <name> [--headlines] [--allow-software]`,
-      `       ${KIT_CMD} scene render <name> [--gif] [--bare] [--headlines] [--allow-software]`,
-      `       ${KIT_CMD} scene check <name> [--allow-software]`,
-      `       ${KIT_CMD} scene still <name> --at <ms> [--headlines] [--allow-software]`,
-      `       ${KIT_CMD} scene screens <name> [--only a,b]`,
-      `       ${KIT_CMD} scene assets <name> [--world] [--no-bake]`,
-    ].join("\n"),
-  );
+  console.error(USAGE);
   process.exit(1);
 }
 // A set needs no scene page (a world has none): built before the scene checks.
@@ -212,7 +222,8 @@ try {
       console.log(`Beats: ${path.relative(process.cwd(), beats)}`);
       console.log(`Draft: ${path.relative(process.cwd(), draft)}`);
     } else {
-      const video = await render(captureDir, { bare: flags.includes("--bare") });
+      // Without --bare, the project's default (full-bleed with no app), as in scene preview.
+      const video = await render(captureDir, { bare: flags.includes("--bare") || undefined });
       console.log(`Video: ${path.relative(process.cwd(), video)}`);
       if (flags.includes("--gif")) {
         const gif = video.replace(/\.mp4$/, ".gif");

@@ -73,6 +73,29 @@ test("scene check, still and screens refuse a 2D scene", async () => {
   }
 });
 
+test("a scene name is a folder name: paths and flags in its place are refused", async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { spawnSync } = await import("node:child_process");
+  const dir = mkdtempSync(path.join(tmpdir(), "runcast-scene-name-"));
+  try {
+    writeFileSync(path.join(dir, "recording.config.ts"), `export default { dir: import.meta.dirname, name: "Demo" };\n`);
+    const script = path.join(import.meta.dirname, "..", "scripts", "scene.ts");
+    const run = (...args: Array<string>) =>
+      spawnSync(process.execPath, [script, ...args], { encoding: "utf-8", env: { ...process.env, REC_PROJECT: dir } });
+    for (const name of ["../../x", "shop/../x", "..", "a b"]) {
+      const result = run("assets", name);
+      assert.equal(result.status, 1, `${name}: ${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /is not a scene name: a scene is a folder in scenes\/ named with letters, digits, - and _/, name);
+    }
+    const flag = run("assets", "--world", "shop");
+    assert.equal(flag.status, 1, flag.stdout + flag.stderr);
+    assert.match(flag.stderr, /^"--world" is not a scene name: the name comes first, like scene assets shop --world\.\nUsage: /);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("commands run through a project's .kit link find that project", async () => {
   const { mkdtempSync, mkdirSync, rmSync, symlinkSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
