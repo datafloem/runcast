@@ -71,5 +71,5 @@ test("the example loads its set, keeps the contract and draws the same frame thr
   if (!existsSync(path.join(project, "scenes", "shop-floor", "assets", "set.glb"))) await sceneAssets(cfg, "shop-floor", { bake: false });
   const result = await checkDeterminism(cfg, "shop-floor", { viewport: VIEWPORT, allowSoftware: true });
   assert.equal(result.duration, 8500);
-  assert.ok(result.identical, `frame ${result.at} differs`);
+  assert.ok(result.identical, `frame ${result.at} differs (${result.renderer}): ${result.differences.join("; ")}`);
 });

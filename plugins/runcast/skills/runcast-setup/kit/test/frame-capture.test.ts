@@ -54,7 +54,7 @@ before(async () => {
   mkdirSync(path.join(dir, "scenes"));
   cpSync(path.join(fixtures, "fixture"), path.join(dir, "scenes", "tiny"), { recursive: true });
   cpSync(path.join(fixtures, "fails-midway"), path.join(dir, "scenes", "fails-midway"), { recursive: true });
-  for (const name of ["never-settles", "context-lost"]) cpSync(path.join(fixtures, name), path.join(dir, "scenes", name), { recursive: true });
+  for (const name of ["never-settles", "context-lost", "keeps-state"]) cpSync(path.join(fixtures, name), path.join(dir, "scenes", name), { recursive: true });
   project = { dir, name: "Demo", baseURL: "http://localhost" };
   // What WebGL runs on in a headless page with the capture's GPU flags, software not allowed.
   const browser = await chromium.launch({ channel: captureChannel(), headless: true, args: gpuArgs(process.platform, false) });
@@ -244,5 +244,17 @@ test("a failed capture leaves nothing that looks fresh", async () => {
 
 test("the same frame is drawn three times identically", async () => {
   const result = await checkDeterminism(project, "tiny", { viewport: { width: 320, height: 180 }, allowSoftware: true });
-  assert.ok(result.identical, `frame ${result.at} differs`);
+  assert.ok(result.identical, `frame ${result.at} differs (${result.renderer}): ${result.differences.join("; ")}`);
+});
+
+test("a scene that keeps state between seeks is caught, with how its draws differ", async () => {
+  // keeps-state turns its block a little further on every draw, whatever t is.
+  const result = await checkDeterminism(project, "keeps-state", { viewport: { width: 320, height: 180 }, allowSoftware: true });
+  assert.equal(result.identical, false);
+  assert.equal(result.differences.length, 2);
+  assert.match(
+    result.differences[0]!,
+    /^the 1st and 3rd draws differ in \d+ of 57600 pixels \([\d.]+ %\), by at most \d+\/255, within x \d+–\d+, y \d+–\d+$/,
+  );
+  assert.match(result.differences[1]!, /^the 3rd and 5th draws differ in /);
 });

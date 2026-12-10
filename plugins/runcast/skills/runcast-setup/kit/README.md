@@ -676,7 +676,8 @@ node tests/recording/.kit/cli.ts scene render orders           # full quality: v
   the pictures show what the app showed (nothing is blurred).
 - `scene check <name>` draws the frame in the middle of the longest beat
   three times, with other frames between, and fails unless all three are
-  identical (`state leaks between frames: …`). It prints the renderer, the
+  identical (`state leaks between frames: …`, then how the draws differ:
+  how many pixels, by how much, and where). It prints the renderer, the
   time per frame and how long a render takes: run it first.
 - `scene still <name> --at <ms>`: one full-quality frame, for when a
   browser cannot open the page at `?t=<ms>`. The scene's next capture

@@ -55,7 +55,7 @@ test("the example typechecks in a project", () => {
 test("the example keeps the contract and draws the same frame three times", async () => {
   const result = await checkDeterminism(cfg, "order-journey", { viewport: VIEWPORT, allowSoftware: true });
   assert.equal(result.duration, 8000);
-  assert.ok(result.identical, `frame ${result.at} differs`);
+  assert.ok(result.identical, `frame ${result.at} differs (${result.renderer}): ${result.differences.join("; ")}`);
 });
 
 /** A take of 10 s: app (red) for 1 s, the scene's placeholder for 8 s, app again for 1 s. */

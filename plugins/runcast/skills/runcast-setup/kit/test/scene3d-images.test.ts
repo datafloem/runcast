@@ -95,7 +95,7 @@ async function inPage<T>(body: (probe: Probe) => Promise<T>): Promise<T> {
 
 test("a supplied image is drawn on a poster and as a material, the same frame three times", async () => {
   const result = await checkDeterminism(cfg, "images", { viewport, allowSoftware: true });
-  assert.ok(result.identical, `frame ${result.at} differs`);
+  assert.ok(result.identical, `frame ${result.at} differs (${result.renderer}): ${result.differences.join("; ")}`);
 });
 
 test("a missing image names where to put it", async () => {

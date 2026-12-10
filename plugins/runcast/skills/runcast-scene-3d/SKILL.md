@@ -400,7 +400,9 @@ the feed's own buttons sit there. Headlines already stay inside it.
   keys not reaching the end): add the key it names, e.g.
   `{ t: 3000, …, hold: true }`.
 - **"state leaks between frames"**: something in `scene.ts` reads the clock,
-  `Math.random` or keeps state between seeks. Set everything from `t`.
+  `Math.random` or keeps state between seeks. Set everything from `t`. The
+  lines under it say where the draws differ: look at what the scene shows
+  there.
 - **A software renderer is refused**: the machine has no usable GPU for
   WebGL 2 (CI, a virtual machine). Run where there is one, or pass
   `--allow-software` and expect it to be far slower.

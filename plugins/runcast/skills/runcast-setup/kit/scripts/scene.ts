@@ -157,6 +157,8 @@ async function check(): Promise<void> {
     console.error(
       `frame ${ms} differs between draws (${result.renderer}): state leaks between frames: something in scene.ts reads the clock, Math.random or keeps state between seeks.`,
     );
+    // Drawn at: the frame, 0, the frame, the end, the frame.
+    for (const line of result.differences) console.error(`  ${line}`);
     process.exitCode = 1;
   }
   const fps = videoFps();

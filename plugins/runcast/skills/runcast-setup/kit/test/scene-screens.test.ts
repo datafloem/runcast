@@ -137,7 +137,7 @@ test("a still and a clip are saved into the scene's screens folder", async () =>
   assert.equal(probe(clip, "stream=index", "a"), "");
   // The scene draws with them.
   const result = await checkDeterminism(cfg, "orders-wall", { viewport: { width: 480, height: 270 }, allowSoftware: true });
-  assert.ok(result.identical, `frame ${result.at} differs`);
+  assert.ok(result.identical, `frame ${result.at} differs (${result.renderer}): ${result.differences.join("; ")}`);
 });
 
 test("--only captures just the named screen", async () => {

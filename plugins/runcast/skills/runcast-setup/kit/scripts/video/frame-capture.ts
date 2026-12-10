@@ -494,7 +494,15 @@ export async function checkDeterminism(
   project: ProjectConfig,
   name: string,
   opts: { viewport: { width: number; height: number }; format?: string; allowSoftware?: boolean },
-): Promise<{ at: number; identical: boolean; renderer: string; msPerFrame: number; duration: number }> {
+): Promise<{
+  at: number;
+  identical: boolean;
+  /** How the middle frames differ, one line per pair (empty when identical). */
+  differences: Array<string>;
+  renderer: string;
+  msPerFrame: number;
+  duration: number;
+}> {
   const { scale, ss } = frameSettings(opts.format, opts.viewport);
   const scene = await openFrameScene(project, name, {
     viewport: opts.viewport,
@@ -520,7 +528,13 @@ export async function checkDeterminism(
     for (let i = 1; i < times.length; i++) shots.push(await scene.shot(times[i]!, { index: i, count: times.length }));
     const msPerFrame = (performance.now() - started) / (shots.length - 1);
     const identical = shots[0].equals(shots[2]) && shots[0].equals(shots[4]);
-    return { at, identical, renderer: scene.renderer, msPerFrame, duration: scene.duration };
+    const differences: Array<string> = [];
+    if (!identical) {
+      const { frameDiff, describeDiff } = await import("./frame-diff.ts");
+      differences.push(describeDiff("1st", "3rd", await frameDiff(shots[0], shots[2])));
+      differences.push(describeDiff("3rd", "5th", await frameDiff(shots[2], shots[4])));
+    }
+    return { at, identical, differences, renderer: scene.renderer, msPerFrame, duration: scene.duration };
   } finally {
     await scene.close();
   }

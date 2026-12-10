@@ -83,7 +83,7 @@ async function frameAt(page: Page, ms: number, point: [number, number] = [0.5, 0
 
 test("a scene with a still, a clip and a drawn screen draws the same frame three times", async () => {
   const result = await checkDeterminism(cfg, "screens", { viewport, allowSoftware: true });
-  assert.ok(result.identical, `frame ${result.at} differs`);
+  assert.ok(result.identical, `frame ${result.at} differs (${result.renderer}): ${result.differences.join("; ")}`);
 });
 
 test("a missing screen names the file to add", async () => {
