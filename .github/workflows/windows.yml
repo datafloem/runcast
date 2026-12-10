@@ -1,8 +1,11 @@
 name: Windows
 
-# Runcast on Windows: setup, test, rehearsal and the 3D scene check must pass. Video recording on
+# Runcast on Windows: setup, test and rehearsal must pass. Video recording on
 # the runner is a smoke test only (no real screen or GPU), so a failed video
-# doesn't fail the job; its frames and logs are uploaded for review.
+# doesn't fail the job; its frames and logs are uploaded for review. 3D scenes
+# are not checked here: without a GPU the runner draws WebGL with Microsoft's
+# software renderer, whose draws of the same frame differed (the Linux job
+# checks 3D scenes in SwiftShader).
 on:
   workflow_dispatch:
   pull_request:
@@ -57,15 +60,6 @@ jobs:
           cd "$APP"
           node tests/recording/.kit/cli.ts test
           node tests/recording/.kit/cli.ts rehearsal
-
-      - name: 3D scene check
-        env:
-          REC_FRAME_SS: "1"
-        run: |
-          cd "$APP"
-          mkdir -p tests/recording/scenes
-          cp -r "$KIT/examples/scene-3d/order-journey" tests/recording/scenes/
-          node tests/recording/.kit/cli.ts scene check order-journey --allow-software
 
       - name: Install ffmpeg
         run: command -v ffmpeg || choco install ffmpeg --no-progress -y
