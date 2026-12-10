@@ -141,7 +141,13 @@ node <plugin>/skills/runcast-setup/kit/cli.ts setup --no-app --dir tests/recordi
   `steps.open()` (even with an absolute URL; as the first step it fails
   before the recording starts), `explore`, `session` and `session --manual`
   (`session --clear` still works) and `scene screens` (put the pictures in
-  `scenes/<name>/screens/`, or draw the screen in `scene.ts`). There is no
+  `scenes/<name>/screens/`, or draw the screen in `scene.ts`). `session`
+  refuses even when a login scenario is left from an app project
+  (`setup --no-app --force` names it for you to delete). Whether
+  `recording.config.ts` has a baseURL is read from its code (comments and
+  string contents left out) and leans to "app": a `baseURL` anywhere, a
+  spread at the top of the exported object, or an exported config built
+  elsewhere counts as one. There is no
   start-up `localStorage` and no saved session: `REC_SESSION=1` is ignored.
   `doctor` prints `✓ No app: scenes and cards only` and does not ask for
   `.env.local` (it is optional: settings, an ElevenLabs key). In an app
@@ -687,8 +693,8 @@ node tests/recording/.kit/cli.ts scene render orders           # full quality: v
   `videos/scene-<name>@headlines.mp4`).
 - `--allow-software`: lets WebGL run in software for this run (see GPU).
 - `<name>` comes right after the command and is the scene's folder name in
-  `scenes/` (or the world's in `worlds/`): letters, digits, `-` and `_`.
-  A path, or a flag in its place, is refused.
+  `scenes/` (or the world's in `worlds/`). A path (`/`, `\`, a name
+  starting with `.`) or a flag in its place is refused.
 
 **Frames.** Every frame is drawn at the video's output size (1920×1080,
 vertical 1080×1920), whatever the page size: the device scale is set to

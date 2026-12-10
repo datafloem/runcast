@@ -64,9 +64,10 @@ if (name?.startsWith("-")) {
   console.error(`${JSON.stringify(name)} is not a scene name: the name comes first, like scene ${command ?? "preview"} shop ${name}.\n${USAGE}`);
   process.exit(1);
 }
-if (name !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) {
+// Any folder name (intro.v2, letters of any script), but no path: no separator, no leading dot (so no ..).
+if (name !== undefined && (name === "" || name.startsWith(".") || /[/\\\0]/.test(name))) {
   console.error(
-    `${JSON.stringify(name)} is not a scene name: a scene is a folder in scenes/ named with letters, digits, - and _ (like order-journey), not a path.`,
+    `${JSON.stringify(name)} is not a scene name: a scene is a folder in scenes/, named without / or \\ and not starting with . or - (like order-journey), not a path.`,
   );
   process.exit(1);
 }

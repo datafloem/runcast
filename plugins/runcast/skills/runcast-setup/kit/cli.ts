@@ -140,7 +140,7 @@ function setup(): void {
   const config = path.join(projectDir, "recording.config.ts");
   if (args["no-app"] && !args.force && existsSync(config) && hasBaseURL(readFileSync(config, "utf-8"))) {
     fail(
-      `${rel(config)} has the app's baseURL, and setup keeps a project's own files: --no-app would leave it an app project. ` +
+      `${rel(config)} has the app's baseURL (or may bring it in: a spread or an imported config), and setup keeps a project's own files: --no-app would leave it an app project. ` +
         "To make it a film project with no app, run setup --no-app --force (it writes the no-app files over the project's); " +
         "to keep the app project, run setup without --no-app, or set up the film in another --dir.",
     );
@@ -275,28 +275,46 @@ function escapeFor(file: string, value: string): string {
 
 /**
  * Whether a recording.config.ts may set a baseURL: an app project. Leans to
- * "app", the cheap mistake: any `baseURL` outside comments counts (`baseURL:`,
- * `"baseURL":`, a shorthand `baseURL,`), and so does a spread (`...shared`),
- * which may bring one in.
+ * "app", the cheap mistake. Only code counts (comments dropped, string
+ * contents blanked): any `baseURL` (`baseURL:`, `"baseURL":`, a shorthand
+ * `baseURL,`); a spread (`...shared`) at the top of the exported config
+ * object, which may bring one in (a spread deeper in, like `brand: { ...x }`,
+ * cannot); and a default export that is not an object literal (`export
+ * default config`), which is built elsewhere.
  */
 function hasBaseURL(text: string): boolean {
-  const code = withoutComments(text);
-  return /\bbaseURL\b/.test(code) || /\.\.\.\s*[\w$({[]/.test(code);
+  const code = codeOnly(text);
+  if (/\bbaseURL\b/.test(code)) return true;
+  const exported = /\bexport\s+default\s+(?:defineProject\s*\(\s*)?/.exec(code);
+  if (!exported) return true;
+  const start = exported.index + exported[0].length;
+  if (code[start] !== "{") return true;
+  let depth = 0;
+  for (let i = start; i < code.length; i++) {
+    const char = code[i]!;
+    if (char === "{" || char === "(" || char === "[") depth++;
+    else if (char === "}" || char === ")" || char === "]") {
+      if (--depth === 0) break;
+    } else if (depth === 1 && code.startsWith("...", i)) return true;
+  }
+  return false;
 }
 
-/** TypeScript source without its comments; strings and template literals are kept as they are. */
-function withoutComments(text: string): string {
+/**
+ * TypeScript source as code only: comments dropped, and the contents of
+ * strings and template literals blanked (their quotes kept), except a
+ * string that is exactly "baseURL" (a quoted key).
+ */
+function codeOnly(text: string): string {
   let out = "";
-  let quote: string | null = null;
   for (let i = 0; i < text.length; i++) {
     const char = text[i]!;
-    if (quote) {
-      out += char;
-      if (char === "\\") out += text[++i] ?? "";
-      else if (char === quote) quote = null;
-    } else if (char === '"' || char === "'" || char === "`") {
-      quote = char;
-      out += char;
+    if (char === '"' || char === "'" || char === "`") {
+      let end = i + 1;
+      while (end < text.length && text[end] !== char) end += text[end] === "\\" ? 2 : 1;
+      const content = text.slice(i + 1, end);
+      out += content === "baseURL" ? `${char}baseURL${char}` : `${char}${char}`;
+      i = end;
     } else if (char === "/" && text[i + 1] === "/") {
       while (i < text.length && text[i] !== "\n") i++;
       out += "\n";
@@ -595,18 +613,19 @@ function playwright(mode: "test" | "rehearsal", extra: Array<string>): void {
 /** The saved session: the login scenario saves it, or a person signs in (--manual). */
 function session(): void {
   if (passThrough.includes("--manual") || passThrough.includes("--clear")) {
+    // session.ts reads the project's real baseURL: --manual refuses there with no app.
     script(["scripts", "session.ts"], passThrough);
     return;
   }
-  if (!existsSync(path.join(projectDir, "scenarios", "login.spec.ts"))) {
-    // Only the message depends on the config's text: a project with a login scenario always runs it.
-    const config = path.join(projectDir, "recording.config.ts");
-    if (existsSync(config) && !hasBaseURL(readFileSync(config, "utf-8")))
-      fail(`${NO_APP_MESSAGE} There is no sign-in to save: use scene() steps and cards instead.`);
+  // No app, no sign-in: refused before a login scenario left from an app project could run.
+  // hasBaseURL leans to "app", so an app project's config is not mistaken for this.
+  const config = path.join(projectDir, "recording.config.ts");
+  if (existsSync(config) && !hasBaseURL(readFileSync(config, "utf-8")))
+    fail(`${NO_APP_MESSAGE} There is no sign-in to save: use scene() steps and cards instead.`);
+  if (!existsSync(path.join(projectDir, "scenarios", "login.spec.ts")))
     fail(
       `No login scenario: sign in by hand with \`node ${path.join(rel(projectDir), ".kit", "cli.ts")} session --manual\`.`,
     );
-  }
   // The login scenario must sign in itself, even when .env.local says REC_SESSION=1.
   process.env.REC_SESSION = "0";
   process.env.REC_SAVE_SESSION = "1";

@@ -87,14 +87,16 @@ your computer, only when you or your assistant run the command named.
   session (`.auth/session.json`) when there is one; the session goes only
   to your app in that browser. It runs only the steps the scene lists
   (clicks, typing, key presses, waits) and stops when a page or a step lands
-  on another origin or on the sign-in page; a new window a step opens (a
-  link to a new tab) is closed as soon as it opens. By then the browser may
-  already have sent that request. The app's pages load what they normally load, as
-  in recordings. No other command opens the app for a scene.
+  on another origin or on the sign-in page (by then the browser may already
+  have sent the request that took it there). A new window a step opens (a
+  link to a new tab) is closed as soon as it opens, though it may already
+  have sent its first request. The app's pages load what they normally
+  load, as in recordings. No other command opens the app for a scene.
   A project with no app (no base URL, `setup --no-app`) opens no app:
-  `explore`, `session` (except `session --clear`) and `scene screens`
-  refuse to run, and a scenario's `open` step fails before it loads any
-  page.
+  `explore`, `session` (also `session --manual`, and with a login scenario
+  left from an app project; only `session --clear` runs) and
+  `scene screens` refuse to run, and a scenario's `open` step fails before
+  it loads any page.
 - **The kit's own local pages**, in that same browser, in video mode and
   rehearsal (and, for scenes, `scene preview` / `scene render` /
   `scene check` / `scene still` / `scene screens`, test runs, and `render` when a video's

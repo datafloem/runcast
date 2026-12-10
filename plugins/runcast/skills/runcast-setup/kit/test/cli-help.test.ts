@@ -83,10 +83,16 @@ test("a scene name is a folder name: paths and flags in its place are refused", 
     const script = path.join(import.meta.dirname, "..", "scripts", "scene.ts");
     const run = (...args: Array<string>) =>
       spawnSync(process.execPath, [script, ...args], { encoding: "utf-8", env: { ...process.env, REC_PROJECT: dir } });
-    for (const name of ["../../x", "shop/../x", "..", "a b"]) {
-      const result = run("assets", name);
-      assert.equal(result.status, 1, `${name}: ${result.stdout}${result.stderr}`);
-      assert.match(result.stderr, /is not a scene name: a scene is a folder in scenes\/ named with letters, digits, - and _/, name);
+    for (const name of ["../../x", "../x", "a/b", "a\\b", "shop/../x", "..", ".hidden", ""]) {
+      const result = run("render", name);
+      assert.equal(result.status, 1, `${JSON.stringify(name)}: ${result.stdout}${result.stderr}`);
+      assert.match(result.stderr, /is not a scene name: a scene is a folder in scenes\/, named without \/ or \\ and not starting with \. or -/, name);
+    }
+    // Folder names that worked before stay valid: dots inside, letters of any script.
+    for (const name of ["intro.v2", "Überblick", "a b"]) {
+      const result = run("render", name);
+      assert.equal(result.status, 1, name);
+      assert.match(result.stderr, /^No scene .*index\.html\.$/m, `${name}: ${result.stderr}`);
     }
     const flag = run("assets", "--world", "shop");
     assert.equal(flag.status, 1, flag.stdout + flag.stderr);

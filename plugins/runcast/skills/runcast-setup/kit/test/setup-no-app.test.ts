@@ -120,6 +120,24 @@ test("a product name with quotes is written as code that compiles, and no placeh
   }
 });
 
+test("setup --no-app runs again over a film project whose strings hold '...' or 'baseURL'", () => {
+  const other = mkdtempSync(path.join(tmpdir(), "runcast-no-app-again-"));
+  const folder = path.join(other, "tests", "recording");
+  try {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(
+      path.join(folder, "recording.config.ts"),
+      `export default { dir: import.meta.dirname, name: "Wait... what", tagline: "see https://example.com baseURL" };\n`,
+    );
+    const again = spawnSync(process.execPath, [CLI, "setup", "--no-app"], { cwd: other, encoding: "utf-8", env: env() });
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.doesNotMatch(again.stderr, /has the app's baseURL/);
+    assert.match(again.stdout, /No app: scenes and cards only/);
+  } finally {
+    rmSync(other, { recursive: true, force: true });
+  }
+});
+
 test("--no-app and --base-url do not go together", () => {
   const other = mkdtempSync(path.join(tmpdir(), "runcast-no-app-url-"));
   try {

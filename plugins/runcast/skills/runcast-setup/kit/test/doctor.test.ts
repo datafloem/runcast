@@ -77,6 +77,9 @@ test("any baseURL outside comments makes an app project: shorthand, quoted, spre
     "export default { 'baseURL': 'http://localhost:3000' };\n",
     'import shared from "../shared.ts";\nexport default { ...shared, name: "demo" };\n',
     '/* the app */ export default { name: "a // b", baseURL: "http://localhost:3000" };\n',
+    'import shared from "../shared.ts";\nexport default defineProject({ ...shared, name: "demo" });\n',
+    // The config comes from elsewhere: it may bring a baseURL.
+    'import config from "../shared.ts";\nexport default config;\n',
   ];
   for (const config of apps) {
     const out = doctorOut(config);
@@ -86,6 +89,11 @@ test("any baseURL outside comments makes an app project: shorthand, quoted, spre
   const noApps = [
     '// baseURL: "http://localhost:3000",\nexport default { name: "demo" };\n',
     '/*\n  baseURL: "http://localhost:3000",\n*/\nexport default { name: "demo" }; // baseURL later\n',
+    // Only code counts: "..." and "baseURL" inside strings do not.
+    'export default defineProject({ name: "Wait... what", tagline: "see https://example.com baseURL" });\n',
+    "export default { name: `Wait... ${1} baseURL`, note: 'a ...b' };\n",
+    // A spread inside a nested object (the brand) brings no baseURL.
+    'const shared = { color: "#f97316" };\nexport default defineProject({ name: "demo", brand: { ...shared } });\n',
   ];
   for (const config of noApps) assert.match(doctorOut(config), /^✓ No app: scenes and cards only/m, config);
 });
@@ -101,6 +109,20 @@ test("session runs the login scenario of an app project whatever its config look
     assert.notEqual(r.status, 0); // no runtime linked here
     assert.doesNotMatch(r.stderr + r.stdout, /This project has no app/);
     assert.match(r.stderr + r.stdout, /is not set up: run setup first/);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});
+
+test("session refuses in a project with no app, even with a login scenario left from an app project", () => {
+  const project = mkdtempSync(path.join(tmpdir(), "runcast-doctor-"));
+  try {
+    writeFileSync(path.join(project, "recording.config.ts"), 'export default { name: "Wait... what" };\n');
+    mkdirSync(path.join(project, "scenarios"));
+    writeFileSync(path.join(project, "scenarios", "login.spec.ts"), "// left from the app project\n");
+    const r = spawnSync(process.execPath, [CLI, "session", "--dir", project], { encoding: "utf-8" });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /^This project has no app .* There is no sign-in to save/m);
   } finally {
     rmSync(project, { recursive: true, force: true });
   }
