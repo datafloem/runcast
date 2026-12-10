@@ -55,3 +55,17 @@ export function recordsVertically(format: VideoFormat): boolean {
 export function isVerticalOutput(format: VideoFormat): boolean {
   return format !== "landscape";
 }
+
+/** The size of the finished video in pixels. */
+export function outputSize(format: VideoFormat): { width: number; height: number } {
+  return isVerticalOutput(format) ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 };
+}
+
+/**
+ * Device scale for frames made at the output size: the page fills the video
+ * and is never rendered below one pixel per CSS pixel.
+ */
+export function frameScale(format: VideoFormat, viewport: { width: number; height: number }): number {
+  const out = outputSize(format);
+  return Math.max(1, Math.min(out.width / viewport.width, out.height / viewport.height));
+}

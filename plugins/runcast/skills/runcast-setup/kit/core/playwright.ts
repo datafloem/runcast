@@ -57,24 +57,25 @@ export async function definePlaywrightConfig(project: ProjectConfig) {
         ],
       ]
     : [["list"]];
-  const origin = new URL(project.baseURL).origin;
-  const localStorage = Object.entries(project.localStorage ?? {}).map(
-    ([name, value]) => ({
-      name,
-      value,
-    }),
-  );
-  // REC_SESSION=1: every scenario starts signed in, from the saved session.
-  let storageState: StorageState = {
-    cookies: [],
-    origins: [{ origin, localStorage }],
-  };
-  if (process.env.REC_SESSION === "1") {
-    // The login scenario drops the session's entries but keeps these (core/scenario.ts).
-    process.env.REC_SEED_KEYS = JSON.stringify(Object.keys(project.localStorage ?? {}));
-    const session = readSession(project.dir);
-    if (!session) throw new Error(noSessionMessage(project.dir));
-    storageState = storageStateFor(session, project.baseURL, project.localStorage ?? {});
+  // A project with no app (no baseURL): no origin to seed, nothing to sign in to.
+  let storageState: StorageState = { cookies: [], origins: [] };
+  if (project.baseURL) {
+    const origin = new URL(project.baseURL).origin;
+    const localStorage = Object.entries(project.localStorage ?? {}).map(
+      ([name, value]) => ({
+        name,
+        value,
+      }),
+    );
+    storageState = { cookies: [], origins: [{ origin, localStorage }] };
+    // REC_SESSION=1: every scenario starts signed in, from the saved session.
+    if (process.env.REC_SESSION === "1") {
+      // The login scenario drops the session's entries but keeps these (core/scenario.ts).
+      process.env.REC_SEED_KEYS = JSON.stringify(Object.keys(project.localStorage ?? {}));
+      const session = readSession(project.dir);
+      if (!session) throw new Error(noSessionMessage(project.dir));
+      storageState = storageStateFor(session, project.baseURL, project.localStorage ?? {});
+    }
   }
 
   // One test at a time, no retries: scenarios write to a real backend, and a
@@ -90,7 +91,8 @@ export async function definePlaywrightConfig(project: ProjectConfig) {
     expect: { timeout: 15_000 },
     reporter,
     use: {
-      baseURL: project.baseURL,
+      // Left out with no app (a film of scenes and cards only).
+      ...(project.baseURL ? { baseURL: project.baseURL } : {}),
       // Tab capture needs a full browser ("chromium": Playwright's, in new
       // headless); the other modes may use the lighter headless shell.
       channel: tabCapture

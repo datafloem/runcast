@@ -1,18 +1,28 @@
 // Runcast's command line. One entry point for every AI tool (Claude
 // Code, Codex and Antigravity plugins, or a copied folder) and for people:
 //
-//   node <kit>/cli.ts setup [--dir tests/recording] [--name "My App"] [--base-url URL] [--skills a,b]
+//   node <kit>/cli.ts setup [--dir tests/recording] [--name "My App"] [--base-url URL | --no-app] [--skills a,b] [--force]
 //   node <recording folder>/.kit/cli.ts <command> [args]
 //
 // Commands (after setup, run them through the project's .kit link):
-//   setup                    prepare the runtime, create the recording folder, link .kit
+//   setup                    prepare the runtime, create the recording folder, link .kit;
+//                            --no-app: a film of scenes and cards (a product with no
+//                            web app to record: no baseURL, no login)
 //   doctor                   what is installed, what is missing
 //   test [args]              headless end-to-end run (Playwright args, e.g. a scenario name)
 //   rehearsal [args]         the video's pace, headless, not recorded (measures step lengths)
 //   video [args]             record, then check each take (--render: also the MP4)
 //   render [scenario]        render the last capture again; --check (a picture per step),
 //                            --draft (half size, quick), --steps a-b (only those steps)
-//   scene <cmd> <name>       a scene alone (preview: draft + beats sheet; render [--gif] [--bare])
+//   scene <cmd> <name>       a scene alone: scene preview (draft + beats sheet),
+//                            scene render [--gif] [--bare]; for 3D scenes also
+//                            scene check (same frame three times, time per frame) and
+//                            scene still --at <ms> (one frame as a PNG); 3D options:
+//                            --headlines, --allow-software (WebGL in software, slow);
+//                            scene screens [--only a,b] opens the app and saves the
+//                            screens a 3D scene lists into scenes/<name>/screens/;
+//                            scene assets <name> [--world] [--no-bake] builds a 3D set
+//                            in your installed Blender (headless) into assets/
 //   explore [paths]          look at the app's pages (read-only) and write .explore/
 //                            (--crawl[=depth], --mobile, --headed, --diff, --accept)
 //   session                  save the sign-in session (runs the login scenario);
@@ -25,7 +35,7 @@
 // recording folder; its .kit link (gitignored) points at the runtime.
 //
 // Plain Node 22.18+, no dependencies.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -43,10 +53,13 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { constants, homedir } from "node:os";
 import path from "node:path";
+import { isatty } from "node:tty";
 import { parseEnv } from "node:util";
+import { NO_APP_MESSAGE } from "./core/project.ts";
 import { pruneRuntimes, registerLink } from "./core/runtimes.ts";
+import { findBlender } from "./scripts/scene-assets.ts";
 
 // The kit lives inside the runcast-setup skill (skills/runcast-setup/kit/),
 // so tools that install only a plugin's skills (Antigravity) still ship it.
@@ -121,6 +134,17 @@ switch (command) {
 // --- setup ---------------------------------------------------------------------
 
 function setup(): void {
+  if (args["no-app"] && args["base-url"]) fail("--no-app and --base-url do not go together.");
+  // setup keeps a project's own files: --no-app over an app project would
+  // leave it an app project with a film added. Refused, before anything is written.
+  const config = path.join(projectDir, "recording.config.ts");
+  if (args["no-app"] && !args.force && existsSync(config) && hasBaseURL(readFileSync(config, "utf-8"))) {
+    fail(
+      `${rel(config)} has the app's baseURL (or may bring it in: a spread or an imported config), and setup keeps a project's own files: --no-app would leave it an app project. ` +
+        "To make it a film project with no app, run setup --no-app --force (it writes the no-app files over the project's); " +
+        "to keep the app project, run setup without --no-app, or set up the film in another --dir.",
+    );
+  }
   const runtime = ensureRuntime();
   scaffold(runtime);
   link(runtime);
@@ -162,7 +186,7 @@ function ensureRuntime(): string {
     });
 
   console.log(
-    "Installing dependencies (Playwright, canvas) once for this version...",
+    "Installing dependencies (Playwright, canvas, three.js, esbuild) once for this version...",
   );
   const ci = existsSync(path.join(runtime, "package-lock.json"));
   const npm = spawnSync(
@@ -185,9 +209,26 @@ function ensureRuntime(): string {
   return runtime;
 }
 
-/** Creates the recording folder from the templates; existing files are kept. */
+/**
+ * Creates the recording folder from the templates; existing files are kept
+ * (--force overwrites them). With --no-app, templates/no-app/ replaces the
+ * project templates it shares a name with and adds the rest (the starter
+ * film and its opening scene), and the sign-in files are left out.
+ */
 function scaffold(runtime: string): void {
-  const templates = path.join(runtime, "templates", "project");
+  const project = path.join(runtime, "templates", "project");
+  const noApp = path.join(runtime, "templates", "no-app");
+  // A project with no app has no sign-in: these are left out.
+  const appOnly = new Set(["helpers/auth.ts.tmpl", "steps/auth.ts.tmpl", "scenarios/login.spec.ts.tmpl"]);
+  // Each file to write (its path in the recording folder, with .tmpl) and its template.
+  const files = new Map<string, string>();
+  for (const file of walk(project)) {
+    const name = path.relative(project, file).split(path.sep).join("/");
+    if (!(args["no-app"] && appOnly.has(name))) files.set(name, file);
+  }
+  if (args["no-app"]) {
+    for (const file of walk(noApp)) files.set(path.relative(noApp, file).split(path.sep).join("/"), file);
+  }
   const root = process.cwd();
   const values: Record<string, string> = {
     APP_NAME: args.name ?? packageName(root) ?? path.basename(root),
@@ -196,20 +237,96 @@ function scaffold(runtime: string): void {
     DIR: rel(projectDir),
   };
   console.log(`Recording folder: ${rel(projectDir)}`);
-  for (const file of walk(templates)) {
-    const target = path.join(
-      projectDir,
-      path.relative(templates, file).replace(/\.tmpl$/, ""),
-    );
+  for (const [name, file] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const target = path.join(projectDir, ...name.replace(/\.tmpl$/, "").split("/"));
     if (existsSync(target) && !args.force) continue;
     mkdirSync(path.dirname(target), { recursive: true });
     const text = readFileSync(file, "utf-8").replace(
       /\{\{([A-Z_]+)\}\}/g,
-      (match: string, key: string) => values[key] ?? match,
+      (match: string, key: string) => (key in values ? escapeFor(target, values[key]!) : match),
     );
     writeFileSync(target, text);
     console.log(`  created  ${rel(target)}`);
   }
+  // --force over an app project: its sign-in files stay (setup deletes
+  // nothing), and its login scenario no longer finds its step.
+  const left = args["no-app"]
+    ? [...appOnly]
+        .map((name) => path.join(projectDir, ...name.replace(/\.tmpl$/, "").split("/")))
+        .filter((file) => existsSync(file))
+    : [];
+  if (left.length > 0) {
+    console.log(`  note     a project with no app has no sign-in: delete ${left.map(rel).join(", ")}`);
+  }
+}
+
+/**
+ * A template value as it may stand in `file`: escaped for a double-quoted
+ * string in .ts files (where the templates put it), for HTML in .html files,
+ * as is elsewhere. So `--name 'The "Box" Co'` writes code that compiles.
+ */
+function escapeFor(file: string, value: string): string {
+  if (file.endsWith(".ts")) return JSON.stringify(value).slice(1, -1);
+  if (file.endsWith(".html")) {
+    return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  return value;
+}
+
+/**
+ * Whether a recording.config.ts may set a baseURL: an app project. Leans to
+ * "app", the cheap mistake. Only code counts (comments dropped, string
+ * contents blanked): any `baseURL` (`baseURL:`, `"baseURL":`, a shorthand
+ * `baseURL,`); a spread (`...shared`) at the top of the exported config
+ * object, which may bring one in (a spread deeper in, like `brand: { ...x }`,
+ * cannot); and a default export that is not an object literal (`export
+ * default config`), which is built elsewhere.
+ */
+function hasBaseURL(text: string): boolean {
+  const code = codeOnly(text);
+  if (/\bbaseURL\b/.test(code)) return true;
+  const exported = /\bexport\s+default\s+(?:defineProject\s*\(\s*)?/.exec(code);
+  if (!exported) return true;
+  const start = exported.index + exported[0].length;
+  if (code[start] !== "{") return true;
+  let depth = 0;
+  for (let i = start; i < code.length; i++) {
+    const char = code[i]!;
+    if (char === "{" || char === "(" || char === "[") depth++;
+    else if (char === "}" || char === ")" || char === "]") {
+      if (--depth === 0) break;
+    } else if (depth === 1 && code.startsWith("...", i)) return true;
+  }
+  return false;
+}
+
+/**
+ * TypeScript source as code only: comments dropped, and the contents of
+ * strings and template literals blanked (their quotes kept), except a
+ * string that is exactly "baseURL" (a quoted key).
+ */
+function codeOnly(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]!;
+    if (char === '"' || char === "'" || char === "`") {
+      let end = i + 1;
+      while (end < text.length && text[end] !== char) end += text[end] === "\\" ? 2 : 1;
+      const content = text.slice(i + 1, end);
+      out += content === "baseURL" ? `${char}baseURL${char}` : `${char}${char}`;
+      i = end;
+    } else if (char === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (char === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? text.length : end + 1;
+      out += " ";
+    } else {
+      out += char;
+    }
+  }
+  return out;
 }
 
 /** Points <recording folder>/.kit at the runtime and keeps it out of git. */
@@ -261,6 +378,7 @@ function link(runtime: string): void {
       names: [".auth", ".auth/"],
       add: "# Runcast saved sign-in session (a credential)\n.auth/\n",
     },
+    { names: ["*.bundle.js"], add: "# Runcast 3D scene bundles (built from scene.ts)\n*.bundle.js\n" },
   ].filter(({ names }) => !lines.some((line) => names.includes(line.trim())));
   if (missing.length > 0) {
     appendFileSync(
@@ -323,18 +441,37 @@ function doctor(): void {
     );
   }
   const channel = process.env.REC_CHANNEL ?? "chrome";
+  const chrome = channel !== "chrome" || chromeInstalled();
   if (channel === "chrome") {
     check(
-      chromeInstalled(),
+      chrome,
       "Google Chrome",
       "install Chrome, or set REC_CHANNEL=chromium and run: node .kit/node_modules/@playwright/test/cli.js install chromium",
     );
   }
-  check(
-    existsSync(path.join(projectDir, ".env.local")),
-    ".env.local (account, keys)",
-    `copy ${rel(path.join(projectDir, ".env.example"))} to .env.local`,
-  );
+  const config = path.join(projectDir, "recording.config.ts");
+  const noApp = existsSync(config) && !hasBaseURL(readFileSync(config, "utf-8"));
+  if (noApp) {
+    console.log("✓ No app: scenes and cards only");
+    console.log(`– .env.local ${existsSync(path.join(projectDir, ".env.local")) ? "found" : "not needed (optional)"}`);
+  } else {
+    check(
+      existsSync(path.join(projectDir, ".env.local")),
+      ".env.local (account, keys)",
+      `copy ${rel(path.join(projectDir, ".env.example"))} to .env.local`,
+    );
+    // The config's `process.env.APP_BASE_URL ?? "<url>"` keeps an empty value: no app at runtime.
+    if (existsSync(config) && projectSetting("APP_BASE_URL") === "") {
+      const where = process.env.APP_BASE_URL === "" ? "the environment" : ".env.local";
+      check(
+        false,
+        `APP_BASE_URL is empty in ${where}`,
+        "the project would run with no app: remove the line or give it the app's URL",
+      );
+    }
+  }
+  webgl(runtime !== null && chrome ? runtime : null);
+  blender();
   if (capture === "screen" && process.platform === "darwin") {
     console.log(
       "  macOS screen recording needs Screen Recording permission for the app that runs the command (asked on first recording).",
@@ -345,6 +482,42 @@ function doctor(): void {
       "  Windows video records the screen of a signed-in desktop session: keep it unlocked and Chrome on the main screen.",
     );
   }
+}
+
+/**
+ * The WebGL renderer 3D scenes get (scripts/gpu.ts, about 2 s: it starts
+ * headless Chrome), from the runtime when it is linked and Chrome is
+ * installed. Informational: never a ✗.
+ */
+function webgl(runtime: string | null): void {
+  if (!runtime) {
+    console.log("– WebGL not checked (needs the runtime linked and Chrome)");
+    return;
+  }
+  const result = spawnSync(process.execPath, [path.join(runtime, "scripts", "gpu.ts")], {
+    encoding: "utf-8",
+    timeout: 60_000,
+  });
+  const renderer = result.stdout?.trim().split("\n").at(-1) ?? "";
+  if (result.status === 0 && renderer) console.log(`✓ WebGL: ${renderer}`);
+  else if (result.status === 2 && renderer === "none")
+    console.log("– WebGL 2 is not available in headless Chrome here: 3D scenes need a GPU, or --allow-software");
+  else if (result.status === 2) console.log(`– WebGL runs in software (${renderer}): 3D scenes need --allow-software here`);
+  else console.log("– WebGL not checked: headless Chrome did not start");
+}
+
+/** Blender, for `scene assets` only (BLENDER from the environment or .env.local). Informational. */
+function blender(): void {
+  // An empty BLENDER counts as unset, as in scene assets.
+  const file = path.join(projectDir, ".env.local");
+  const setting =
+    process.env.BLENDER || (existsSync(file) ? parseEnv(readFileSync(file, "utf-8")).BLENDER : undefined) || undefined;
+  const found = findBlender(setting ? { ...process.env, BLENDER: setting } : process.env);
+  if (found) console.log(`– Blender: ${found} (scene assets)`);
+  else
+    console.log(
+      `– Blender not found (only needed for baked 3D sets)${setting ? `: BLENDER=${setting} does not run it` : ""}`,
+    );
 }
 
 /**
@@ -391,7 +564,7 @@ function staleSkillNames(): void {
     if (/\brecording-(setup|scenario|scenario-plan|plan|publish)\b/.test(readFileSync(file, "utf-8"))) {
       console.log(
         `  ${name} still names the old skills (recording-*). They are runcast-setup, runcast-plan, ` +
-          `runcast-scenario, runcast-scene and runcast-publish now: update the file (setup keeps a project's own files).`,
+          `runcast-scenario, runcast-scene, runcast-scene-3d and runcast-publish now: update the file (setup keeps a project's own files).`,
       );
     }
   }
@@ -423,7 +596,7 @@ function requireRuntime(): string {
   return runtime;
 }
 
-function playwright(mode: "test" | "rehearsal", extra: Array<string>): never {
+function playwright(mode: "test" | "rehearsal", extra: Array<string>): void {
   const runtime = requireRuntime();
   const cli = path.join(
     runtime,
@@ -438,9 +611,17 @@ function playwright(mode: "test" | "rehearsal", extra: Array<string>): never {
 }
 
 /** The saved session: the login scenario saves it, or a person signs in (--manual). */
-function session(): never {
-  if (passThrough.includes("--manual") || passThrough.includes("--clear"))
+function session(): void {
+  if (passThrough.includes("--manual") || passThrough.includes("--clear")) {
+    // session.ts reads the project's real baseURL: --manual refuses there with no app.
     script(["scripts", "session.ts"], passThrough);
+    return;
+  }
+  // No app, no sign-in: refused before a login scenario left from an app project could run.
+  // hasBaseURL leans to "app", so an app project's config is not mistaken for this.
+  const config = path.join(projectDir, "recording.config.ts");
+  if (existsSync(config) && !hasBaseURL(readFileSync(config, "utf-8")))
+    fail(`${NO_APP_MESSAGE} There is no sign-in to save: use scene() steps and cards instead.`);
   if (!existsSync(path.join(projectDir, "scenarios", "login.spec.ts")))
     fail(
       `No login scenario: sign in by hand with \`node ${path.join(rel(projectDir), ".kit", "cli.ts")} session --manual\`.`,
@@ -453,21 +634,50 @@ function session(): never {
   playwright("test", ["/scenarios/login\\.spec\\.ts$", ...passThrough]);
 }
 
-function script(parts: Array<string>, extra: Array<string>): never {
+function script(parts: Array<string>, extra: Array<string>): void {
   const runtime = requireRuntime();
   run(process.execPath, [path.join(runtime, ...parts), ...extra], {});
 }
 
+/**
+ * Runs a command and exits with its exit code (128 + the signal's number when
+ * a signal ended it: 130, 143). It is the last thing a command does: the
+ * caller returns right after. SIGTERM, and SIGINT when it did not come from
+ * the terminal, are passed on, so stopping this process (an agent harness,
+ * CI, `kill <pid>`) stops the command and what it runs (Blender, Chrome).
+ * A Ctrl-C in the terminal already reaches the command (same process group):
+ * passing it on again would make Playwright quit without cleaning up, so the
+ * first SIGINT with a terminal is not passed on. A second SIGINT is passed on
+ * always (a harness that keeps a terminal and sends `kill -INT` can still
+ * stop the command), and a third kills the command outright. If
+ * this process exits while the command still runs (an error; on Windows,
+ * where signals do not apply), the command is killed; a hard kill of this
+ * process (SIGKILL, a closed console) cannot do that.
+ */
 function run(
   file: string,
   argv: Array<string>,
   env: Record<string, string>,
-): never {
-  const result = spawnSync(file, argv, {
+): void {
+  const child = spawn(file, argv, {
     stdio: "inherit",
     env: { ...process.env, REC_PROJECT: projectDir, ...env },
   });
-  process.exit(result.status ?? 1);
+  const terminal = isatty(0);
+  let interrupts = 0;
+  process.on("SIGINT", () => {
+    interrupts++;
+    if (interrupts >= 3) child.kill("SIGKILL");
+    else if (!terminal || interrupts === 2) child.kill("SIGINT");
+  });
+  process.on("SIGTERM", () => child.kill("SIGTERM"));
+  process.on("exit", () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  });
+  child.on("error", (error) => fail(error.message));
+  child.on("exit", (code, signal) =>
+    process.exit(code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1)),
+  );
 }
 
 // --- helpers -----------------------------------------------------------------------
@@ -477,7 +687,8 @@ function parseArgs(list: Array<string>): {
   options: Record<string, string | undefined>;
   rest: Array<string>;
 } {
-  const known = new Set(["dir", "name", "base-url", "skills", "force"]);
+  const known = new Set(["dir", "name", "base-url", "skills", "force", "no-app"]);
+  const flags = new Set(["force", "no-app"]);
   const options: Record<string, string | undefined> = {};
   const rest: Array<string> = [];
   for (let i = 0; i < list.length; i++) {
@@ -490,7 +701,7 @@ function parseArgs(list: Array<string>): {
     }
     const inline = match.at(2);
     if (inline !== undefined) options[key] = inline;
-    else if (key === "force") options[key] = "true";
+    else if (flags.has(key)) options[key] = "true";
     else options[key] = list[++i];
   }
   return { options, rest };

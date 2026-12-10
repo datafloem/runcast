@@ -89,3 +89,43 @@ test("REC_SESSION=1 uses the saved session", () => {
 test("REC_SESSION=1 without a saved session says how to make one", () => {
   assert.throws(() => useWithSession(false), /No saved session\. Run `node .*session` first/);
 });
+
+/** The whole config of a project with no app (recording.config.ts without baseURL). */
+function configWithoutApp(env: Record<string, string>): {
+  use?: Record<string, unknown>;
+  projects?: Array<{ use?: Record<string, unknown> }>;
+} {
+  const project = mkdtempSync(path.join(tmpdir(), "runcast-config-"));
+  try {
+    const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("REC_")));
+    const out = execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `const { definePlaywrightConfig } = await import(${JSON.stringify(CONFIG)});
+         const config = await definePlaywrightConfig({ dir: ${JSON.stringify(project)}, name: "Film", localStorage: { theme: "dark" } });
+         console.log(JSON.stringify(config));`,
+      ],
+      { env: { ...clean, ...env }, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    return JSON.parse(out.trim().split("\n").at(-1)!) as ReturnType<typeof configWithoutApp>;
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+}
+
+test("a project with no app gets a config without a base URL or sign-in", () => {
+  for (const mode of ["test", "video"]) {
+    const config = configWithoutApp({ REC_MODE: mode });
+    assert.equal(config.projects?.[0]?.use?.baseURL ?? config.use?.baseURL, undefined);
+    assert.ok(!("baseURL" in (config.use ?? {})), "use.baseURL is set");
+    // No origin to give the seeded localStorage to.
+    assert.deepEqual(config.use?.storageState, { cookies: [], origins: [] });
+  }
+});
+
+test("a project with no app ignores REC_SESSION=1 (nothing to sign in to)", () => {
+  const config = configWithoutApp({ REC_MODE: "test", REC_SESSION: "1" });
+  assert.deepEqual(config.use?.storageState, { cookies: [], origins: [] });
+});

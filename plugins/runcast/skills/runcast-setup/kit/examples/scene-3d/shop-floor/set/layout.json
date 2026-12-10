@@ -1,0 +1,6 @@
+{
+  "time_of_day": "afternoon",
+  "sun": { "direction": [1, -0.7, 0.25], "energy": 4.5 },
+  "lightmap_size": { "static_room": 2048, "static_fittings": 2048 },
+  "seed": 1042
+}

@@ -1,0 +1,39 @@
+# {{APP_NAME}} films
+
+Films of {{APP_NAME}} made of scenes and title cards, built on Runcast (see
+[`.kit/README.md`](.kit/README.md) after setup). There is no web app to
+record: each film is a scenario of `scene()` steps between its cards.
+
+## Setup
+
+1. With the Runcast plugin, ask your AI assistant to set up a film project;
+   or run the plugin's `skills/runcast-setup/kit/cli.ts setup --no-app`
+   yourself. It links `.kit` to the kit's runtime (gitignored).
+2. Copy `.env.example` to `.env.local` if you change a setting or add a voice.
+3. `node {{DIR}}/.kit/cli.ts test film`
+4. `node {{DIR}}/.kit/cli.ts video film --render` → `videos/film.mp4`
+
+## Commands
+
+From the repository root, `node {{DIR}}/.kit/cli.ts <command>`:
+
+| Command                    | What                                                |
+| -------------------------- | --------------------------------------------------- |
+| `doctor`                   | What is installed, what is missing                  |
+| `test [name]`              | Headless run: each scene keeps its contract         |
+| `rehearsal [name]`         | The video's pace, headless, not recorded            |
+| `video [name]`             | Record, then a picture per step (`--render`: MP4)   |
+| `render [name]`            | Render the last capture → `videos/<name>.mp4`       |
+| `scene <cmd> <name>`       | A scene (runcast-scene skill): `preview`, `render`; 3D scenes (runcast-scene-3d skill) also `check`, `still --at <ms>`, `assets` |
+| `narration <cmd> <name>`   | Voice-over tools (plan, generate, measure, ...)     |
+| `youtube <cmd> [name]`     | Upload a video to YouTube (runcast-publish skill)   |
+
+## Films
+
+| Scenario | Text | What it shows                                   |
+| -------- | ---- | ----------------------------------------------- |
+| `film`   | —    | Title card, the opening scene, closing card (starter) |
+
+## Settings
+
+See `.env.example`; the kit's settings are in its README.

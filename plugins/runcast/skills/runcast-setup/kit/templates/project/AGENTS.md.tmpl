@@ -20,6 +20,10 @@ Read before working:
    - [`runcast-scene`](.kit/skills/runcast-scene/SKILL.md): design an
      animated scene for a video (`scenes/<name>/index.html`), previewed and
      approved before it is used.
+   - [`runcast-scene-3d`](.kit/skills/runcast-scene-3d/SKILL.md): design a
+     3D scene (`scenes/<name>/scene.ts`, or a world several scenes share in
+     `worlds/<world>/`), built in code or in Blender, with the app's screens
+     on its monitors; checked with stills and a preview before it is used.
    - [`runcast-publish`](.kit/skills/runcast-publish/SKILL.md): upload a
      rendered video to YouTube.
 3. The kit's guide: [`.kit/README.md`](.kit/README.md).
@@ -40,7 +44,9 @@ Most important rules:
   its on-screen message. Nothing is drawn in the page.
 - Step factories pass `id`, `title`, `note`, `transition`, `show` and
   `offCamera` on from their options.
-- Project code imports the kit (and Playwright types) only through `kit.ts`.
+- Project code imports the kit (and Playwright types) only through `kit.ts`;
+  3D scenes import their runtime from `../../.kit/core/scene3d/index.ts`
+  (never `three` itself) and pass `scene check` before they are used.
 - A new scenario is first written as text with the user (`scenarios/<name>.md`)
   and only then as a test; both stay in sync.
 - Values come from `.env.local` and are listed in `.env.example`. Passwords

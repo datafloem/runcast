@@ -1,0 +1,60 @@
+# {{APP_NAME}} — film notes
+
+What the film's scenarios and scenes need to know about {{APP_NAME}}. There is
+no web app to record here: the films are made of scenes (`scenes/<name>/`)
+and title cards. Written by the `runcast-setup` skill with the user; keep it
+current when the product, its brand or its claims change, or a step is added.
+Sections marked TODO are still to be filled in.
+
+## Product
+
+- **What it is:** TODO (one or two sentences: what {{APP_NAME}} is and does)
+- **Who makes it:** TODO (the company or team, as it should be named on screen)
+- **Where it is used:** TODO (the real-world setting a scene can show, e.g. a shop counter and a warehouse for an orders product)
+- **Sources:** TODO (where these notes come from: a website, a brochure, the user; with the date)
+
+## Brand
+
+- **Colour:** TODO (the accent, as hex; also `brand.color` in `recording.config.ts`)
+- **Logo:** TODO (the file, e.g. `logo.svg` in this folder; also `brand.logo`)
+- **Typeface:** TODO (a font file a scene may load from `scenes/<name>/fonts/`, or "system")
+- **Look:** TODO (calm or lively, light or dark, materials and shapes that suit it)
+
+## Words
+
+The product's own words, spelled the way it spells them: names, terms,
+taglines. Scenes, headlines, cards and the voice-over use these and no others.
+
+| Word or phrase | Meaning | Never write |
+| -------------- | ------- | ----------- |
+| TODO           |         |             |
+
+## Audience
+
+- **Who watches:** TODO (role, what they already know, what they want to find out)
+- **Where:** TODO (a website, a trade fair screen, social media: landscape or vertical, with or without sound)
+- **Language:** TODO (the film's language, and the locale for numbers and dates)
+
+## Claims true today
+
+What the film may say about {{APP_NAME}}: each claim true now, with where it is
+shown to be true. Nothing on this list, nothing on screen.
+
+| Claim | Evidence | Checked on |
+| ----- | -------- | ---------- |
+| TODO  |          |            |
+
+## Scene catalog (`scenes/`)
+
+| Scene     | Kind | What it shows                                                       |
+| --------- | ---- | ------------------------------------------------------------------- |
+| `opening` | 3D   | Brand-coloured blocks rise into a calm hold under the product name (starter) |
+
+## Step catalog (`steps/`)
+
+Every step also takes `{ id?, title?, note?, transition? }`.
+
+| Step    | Options                                         | What it does                                                |
+| ------- | ----------------------------------------------- | ----------------------------------------------------------- |
+| `scene` | `name`, `headlines?`, `transition?`, `back?`    | Shows `scenes/<name>/` (runcast-scene or runcast-scene-3d skill), added when rendering; tests check its contract |
+| `hold`  | `ms?`                                           | Holds the picture (closing shot); skipped in tests          |

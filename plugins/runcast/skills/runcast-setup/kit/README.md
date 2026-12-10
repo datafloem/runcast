@@ -12,6 +12,8 @@ ElevenLabs voice-over fitted to the steps when rendering.
 It is app-agnostic. An app adds a **recording folder** (default
 `tests/recording/`) with its own config, helpers, steps, scenarios and
 `PROJECT.md`; AI assistants plan and write scenarios with the kit's skills.
+A product with no web app to record gets a film of scenes and title cards
+instead (see Projects with no app).
 
 > **AI assistants:** if the project has no `recording.config.ts` yet, follow
 > the `runcast-setup` skill.
@@ -23,7 +25,12 @@ It is app-agnostic. An app adds a **recording folder** (default
 | `cli.ts`                            | The one command line: `setup`, `doctor`, `test`, `rehearsal`, `video`, `render`, `scene`, `explore`, `session`, `narration`, `youtube` |
 | `core/`                             | The engine: `rec` (cursor, capture, modes), `scenario()`, project and Playwright config                 |
 | `scripts/video/`                    | Recording run (`run.ts`), renderer (`render.ts`), camera (`timeline.ts`)                                |
-| `scripts/scene.ts`                  | A scene alone: `scene preview` (draft + beats sheet) and `scene render` (MP4, GIF)                      |
+| `scripts/scene.ts`                  | A scene alone: `scene preview` (draft + beats sheet), `scene render` (MP4, GIF), and for 3D scenes `scene check`, `scene still`, `scene screens` and `scene assets` |
+| `scripts/scene-assets.ts`           | `scene assets`: finds your Blender and runs `blender/run.py` headless to build and bake a set into `assets/` |
+| `blender/`                          | Python helpers for 3D sets built in Blender (`build.py` uses them), and `run.py`, which `scene assets` runs |
+| `scripts/gpu.ts`                    | The WebGL renderer of headless Chrome, for `doctor`                                                     |
+| `core/scene3d/`                     | The browser runtime of 3D scenes (three.js, camera, look, effects); see 3D scenes                       |
+| `examples/scene-3d/`                | Complete 3D scenes to copy into a project's `scenes/`: `order-journey` (built in code) and `shop-floor` (a set built and baked in Blender) |
 | `scripts/explore/`                  | `explore`: read-only snapshots of the app's pages, the structure baseline and `--diff`                  |
 | `scripts/session.ts`                | `session --manual` / `--clear`: the saved sign-in session                                               |
 | `scripts/narration.ts`              | Voice-over tools: plan, generate (ElevenLabs), measure, single-take script and split                    |
@@ -31,13 +38,16 @@ It is app-agnostic. An app adds a **recording folder** (default
 | `templates/project/`                | The recording folder a project starts from                                                              |
 | `templates/session/`                | `start.spec.ts` for projects whose sign-in a person does                                                |
 | `test/linux/`                       | Self-test on Linux in a container                                                                       |
-| `../../` (`skills/` in the runtime) | AI skills: `runcast-setup`, `runcast-plan`, `runcast-scenario`, `runcast-scene`, `runcast-publish`      |
+| `../../` (`skills/` in the runtime) | AI skills: `runcast-setup`, `runcast-plan`, `runcast-scenario`, `runcast-scene`, `runcast-scene-3d`, `runcast-publish` |
 
 ## Requirements
 
 - Node 22.18+ (runs TypeScript directly) and Google Chrome (or Playwright's
-  Chromium with `REC_CHANNEL=chromium`). Playwright and canvas come with the
-  kit's runtime; the project installs nothing.
+  Chromium with `REC_CHANNEL=chromium`). Playwright, canvas, three.js and
+  esbuild come with the kit's runtime; the project installs nothing.
+- Optional, only for `scene assets` (3D sets built and baked in Blender):
+  Blender 4.2 or later, found through `BLENDER` (`.env.local`), `PATH` or
+  where it installs. Runcast never downloads it.
 - Video mode and the narration tools: `ffmpeg` (`brew install ffmpeg`,
   `apt install ffmpeg`, `winget install Gyan.FFmpeg`). Video records a
   headless Chrome tab (`REC_CAPTURE=tab`, the default): no permission, no
@@ -84,6 +94,8 @@ Setup:
 
 Without the plugin, add `--skills .claude/skills,.agents/skills` to copy the
 skills where Claude Code, Codex and other Agent Skills tools find them.
+`--no-app` instead of `--base-url` sets up a film project with no app (see
+Projects with no app).
 
 The AI then reads the app's code and fills in `recording.config.ts`, the login
 helper and step, and `PROJECT.md` (screen map, forms, selectors, known
@@ -92,6 +104,67 @@ new demo video" (`runcast-plan`).
 
 Everything else runs through the link: `node tests/recording/.kit/cli.ts <command>`.
 A project may add npm scripts for these, but needs none.
+
+### Projects with no app
+
+For a product with no web app to record (a service, a device, an API), a
+project is a film of scenes and title cards. Set it up with `--no-app`:
+
+```bash
+node <plugin>/skills/runcast-setup/kit/cli.ts setup --no-app --dir tests/recording --name "Orders Film"
+```
+
+- **What it writes.** The recording folder as above, with no-app versions
+  of some files: `recording.config.ts` with the name and brand only (no
+  `baseURL`, `locale` or `localStorage`); `steps/index.ts` exporting
+  `scene` and `hold`; an empty `helpers/index.ts`; a `PROJECT.md` about the
+  product (brand, words, audience, claims true today, scene catalog), not
+  screens; `README.md` and `AGENTS.md` for films; `.env.example` without the
+  account, base URL, session or app-only settings. There are no sign-in
+  files (`helpers/auth.ts`, `steps/auth.ts`, `scenarios/login.spec.ts`).
+  The starter film, `scenarios/film.spec.ts`, is an intro card, the 3D
+  scene `scenes/opening/` (blocks in the brand colour rising, with the
+  product's name as its headline: `steps.scene({ name: "opening", headlines: true })`)
+  and an outro card. `node tests/recording/.kit/cli.ts video film --render`
+  writes `videos/film.mp4`.
+- **Refused.** `--no-app` with `--base-url`. `--no-app` in a folder whose
+  `recording.config.ts` has a `baseURL`, unless `--force`: setup keeps a
+  project's own files, so without it the project would stay an app project.
+  With `--force` the no-app files are written over the project's, and setup
+  (which deletes nothing) names the sign-in files left to delete; the old
+  login scenario fails once `steps/index.ts` no longer exports `login`.
+- **What runs:** `test` (each scene's contract; a 3D scene's bundle is built
+  and checked, no frames drawn), `rehearsal`, `video`, `render`, every
+  `scene` command except `scene screens`, `narration` and `youtube`.
+- **What needs the app** fails with "This project has no app
+  (recording.config.ts has no baseURL): …" and what to do instead:
+  `steps.open()` (even with an absolute URL; as the first step it fails
+  before the recording starts), `explore`, `session` and `session --manual`
+  (`session --clear` still works) and `scene screens` (put the pictures in
+  `scenes/<name>/screens/`, or draw the screen in `scene.ts`). `session`
+  refuses even when a login scenario is left from an app project
+  (`setup --no-app --force` names it for you to delete). Whether
+  `recording.config.ts` has a baseURL is read from its code (comments and
+  string contents left out) and leans to "app": a `baseURL` anywhere, a
+  spread at the top of the exported object, or an exported config built
+  elsewhere counts as one. There is no
+  start-up `localStorage` and no saved session: `REC_SESSION=1` is ignored.
+  `doctor` prints `✓ No app: scenes and cards only` and does not ask for
+  `.env.local` (it is optional: settings, an ElevenLabs key). In an app
+  project, an `APP_BASE_URL` that is set but empty would make it a project
+  with no app at run time: `doctor` marks it ✗.
+- **Full-bleed.** A project with no app renders without the video's
+  background and rounded frame: scenes fill the frame (as `scene render
+  --bare`), and so do `scene preview` and `scene render`, so a preview looks
+  like the render. Title cards look the same either way; captions stay
+  where they are.
+- **Headlines or captions.** A 3D scene's headline sits in the bottom safe
+  area, where a landscape caption sits too: a film uses one or the other
+  (headlines for a film with no voice-over), not both.
+- **Project code.** `ProjectConfig.baseURL` is optional (`string |
+  undefined`): a project helper that reads `project.baseURL` as a string
+  needs a guard. Steps get the address from Playwright's `baseURL`, which is
+  not set with no app.
 
 ### Updating the kit
 
@@ -126,11 +199,15 @@ tab capture:
   `REC_PAGE_WIDTH=1800` and `REC_SCALE=1.68` (`doctor` prints the values
   from the newest screen recording).
 
+Projects with no app made `ProjectConfig.baseURL` optional: project code
+that reads `project.baseURL` as a string needs a guard now (see Projects
+with no app).
+
 ## Project layout
 
 ```
 tests/recording/
-  recording.config.ts   app name, base URL, locale, start-up localStorage, colour scheme, brand
+  recording.config.ts   app name, base URL (none with no app), locale, start-up localStorage, colour scheme, brand
   playwright.config.ts  definePlaywrightConfig(project), nothing else
   kit.ts                re-exports the kit (and Playwright types) from .kit
   .kit                  link to the kit's runtime, made by setup (gitignored)
@@ -212,7 +289,8 @@ Add a scenario name to run one: `node tests/recording/.kit/cli.ts test login`.
      `defaultCameraOptions` in `scripts/video/timeline.ts`.
    - **Cursor:** a drawn arrow, a ripple in the brand colour on clicks.
    - **Look:** 1920×1080, dark background with a brand glow, rounded framed
-     page with a shadow.
+     page with a shadow (a project with no app is full-bleed: see Projects
+     with no app).
    - **Format (optional):** `scenario({ format })` picks the video's shape:
      - `"landscape"` (default): 1920×1080, for YouTube, websites, slides.
      - `"vertical"`: 1080×1920. The page itself is 9:16 in every mode
@@ -281,8 +359,10 @@ Add a scenario name to run one: `node tests/recording/.kit/cli.ts test login`.
      (a draft and a contact sheet of the beats, `.captures/scene-<name>/check/sheet.png`)
      and `scene render <name> [--gif] [--bare]` (`videos/scene-<name>.mp4`, a
      960 px GIF; `--bare`: the scene alone, without the video's background
-     and frame, for articles and websites). Scene and stage pages cannot
-     reach the network: the kit blocks every request they make.
+     and frame, for articles and websites; a page whose shape differs from
+     the frame's is cropped to it, not stretched). Scene and stage pages cannot
+     reach the network: the kit blocks every request they make. A scene
+     with `seek(ms)` is a 3D scene, captured frame by frame (see 3D scenes).
 3. Re-render without recording again: `node tests/recording/.kit/cli.ts render <scenario>`.
    Actions the camera does not show (a vertical crop too narrow for a
    scene) are printed as "Out of frame" and listed in `render-report.json`.
@@ -301,6 +381,353 @@ While a tab is recorded you can go on using the computer: nothing of it
 reaches the video. Screen capture is different: keep other windows off
 Chrome and the mouse away from it; with several screens the window opens on
 the main one, and `REC_SCREEN` picks the screen ffmpeg records.
+
+## 3D scenes
+
+A scene whose page offers `seek(ms)` is a 3D scene: built with three.js,
+drawn by WebGL on the GPU and captured frame by frame, so every frame is
+exact however long it takes to draw. In a scenario it is a scene like any
+other (`steps.scene({ name })`), always added when rendering (`live: true`
+is refused). `steps.scene({ name, headlines: true })` shows its headlines,
+for a 3D film without voice-over; that is a separate capture,
+`.captures/scene-<name>@headlines/`.
+
+**Files** in `scenes/<name>/`:
+
+| File                            | What                                                                                     |
+| ------------------------------- | ---------------------------------------------------------------------------------------- |
+| `index.html`                    | The page: `<script src="scene.bundle.js"></script>`                                      |
+| `scene.ts`                      | The scene, with `defineScene3d` (below)                                                  |
+| `assets/images/`                | Images shown in the world (a logo, photos, illustrations, surface textures), read with `imageTexture`; inlined into the bundle |
+| `reference/`                    | Images the set is modelled after (an asset sheet, concept art, photos of a real place or product): a guide for shapes, proportions, colours and props, never drawn into the frame. Never inlined into the bundle, not part of the scene's hash (changing one records nothing again) |
+| `screens/`                      | Pictures for monitors, read with `screenTexture`: captured from the app by `scene screens`, or supplied; inlined into the bundle |
+| `set/`                          | A set built in Blender: `build.py` and `layout.json` (see Sets built in Blender). Not inlined |
+| `assets/`, `fonts/`             | Other files the scene reads, inlined into the bundle; `scene assets` writes a Blender set's `set.glb`, `lightmaps.json` and `lightmaps/` here |
+| `scene.bundle.js`               | Built by the kit from `scene.ts` before each check, still, capture or `scene screens`; gitignored (`*.bundle.js`) |
+
+A set shared by several scenes lives in `worlds/<world>/` (`assets/`, and
+`set/` and `reference/` as above). A scene names it with a string literal,
+`world: "<world>"`, and reads its files as `world/assets/…` (images as
+`world/assets/images/…`). The world's files are part of the scene's hash:
+changing them records every scene that uses it again.
+
+**The contract with `seek`.** `defineScene3d` sets
+`window.runcastScene = { duration, beats, start, seek }`: `seek(ms)` draws
+exactly the frame at `ms` and resolves when it is on screen; `start()` still
+plays the scene for a person. Each frame is a function of its time alone:
+no `Math.random`, `Date.now()` or `performance.now()` in `scene.ts` (use
+`rng(seed)` from the context, or `mulberry32`), and no state kept from one
+seek to the next. Every beat ends on a camera key with `hold: true`, so a
+longer voice line can hold the beat's last frame; the contract check names
+a beat that does not. Local files, no sound and the brand as for 2D scenes.
+The page takes `?record` (the kit drives it), `?headlines`, `?ss=<n>`
+(supersampling) and `?t=<ms>`: once a command has built the bundle,
+`scenes/<name>/index.html?t=1500` in a browser shows that frame.
+
+**The runtime.** A scene imports one module and never `three` itself
+(three.js is `THREE` there):
+
+```ts
+import { block, daylight, defineScene3d, floor, lightLine } from "../../.kit/core/scene3d/index.ts";
+
+defineScene3d({
+  duration: 6000,
+  beats: [
+    { id: "order", at: 0 },
+    { id: "shelf", at: 3000 },
+  ],
+  camera: [
+    { t: 0, pos: [4, 2, 5], look: [0, 0.5, 0], fov: 40, hold: true },
+    { t: 3000, pos: [1.6, 1.3, 2.6], look: [0, 0.4, 0], fov: 34, hold: true },
+    { t: 6000, pos: [1.2, 1.1, 2.1], look: [0, 0.4, 0], fov: 32, hold: true },
+  ],
+  build({ scene, brand }) {
+    daylight(scene);
+    scene.add(floor({ size: 20 }));
+    scene.add(block({ size: [1, 0.6, 0.8], color: brand.color, at: [0, 0.3, 0] }));
+    scene.add(lightLine({ path: [[-3, 0.05, 1], [-1, 0.05, 0.6], [0, 0.05, 0.4]], color: brand.color, from: 500, to: 2500 }).object);
+  },
+  headlines: [{ from: 0, to: 2800, title: "A new order" }],
+});
+```
+
+A complete scene in code alone, with a counter and its monitor (a drawn
+order list), a shelf, a travelling order, tags and headlines, is in
+`.kit/examples/scene-3d/order-journey/`: copy the folder to
+`scenes/order-journey/` and run `scene check order-journey`.
+
+| Export                                                         | What                                                                                   |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `defineScene3d({ duration, beats, camera, build, update?, headlines?, screens?, world?, background?, look? })` | Sets the contract; `build(ctx)` once before the first frame, `update(t, ctx)` on every frame; `screens` lists the app screens `scene screens` captures (below) |
+| `THREE`                                                        | three.js                                                                               |
+| `cameraAt`, `span`                                             | Camera keys `{ t, pos, look, fov, focus?, aperture?, hold? }` on a smooth path; `span(t, a, b)` eases from 0 to 1 between two times |
+| `room`, `floor`, `block`, `desk`, `screen`, `rack`, `daylight` | A set in code and soft daylight                                                        |
+| `glowPoints`, `braid`, `arc`, `lightLine`                      | Effects, each `{ object, update }` (add `object` to the scene). `glowPoints`, `braid` and `arc` take `show: [from, to]`; `lightLine` takes `from` and `to` |
+| `tag`                                                          | A label in the scene, turned to the camera                                             |
+| `screenTexture`, `drawnScreen`                                 | A picture for `screen({ texture })`: a file in `screens/`, or a canvas drawn from t (below) |
+| `imageTexture`, `picture`                                      | A supplied image as a texture, and hung on a wall as a poster, sign or logo (below)    |
+| `keepColours(mesh, alpha?)`                                    | Shows a mesh of your own in its texture's colours, as screens and pictures are (below) |
+| `loadSet`, `parseSet`                                          | A set built in Blender: `await loadSet()` gives `{ root, anchors, nodes }` (below)      |
+| `fileBytes`, `hasFile`, `imageBitmap`, `blobUrl`               | The bundled files: `fileBytes("assets/shelf.png")`, a world's as `world/assets/…`      |
+| `mulberry32`                                                   | Seeded random numbers (also `rng(seed)` in the context)                                |
+| `LAYER_SOLID`, `LAYER_GLASS`, `LAYER_FX`                       | Layers: solids (ambient occlusion, depth of field), glass, effects (bloom)             |
+
+A font in `fonts/` is loaded under its file's base name:
+`fonts/Display-Bold.woff2` is `font-family: "Display-Bold"`. `look`
+tunes the finish (exposure, ambient occlusion, depth of field from the
+camera keys, bloom, grain, vignette). Headlines (`{ from, to, title, sub? }`)
+show with `?headlines`, inside the format's safe area.
+
+**Screens.** A monitor shows a picture with `screen({ width, height,
+texture })`, stretched to its face (give the face the picture's
+proportions). The picture comes from one of three places:
+
+- **The app**, captured by the kit. The scene lists the screens in its
+  contract, and `scene screens <name>` records them into `screens/`:
+
+  ```ts
+  defineScene3d({
+    // …
+    screens: [
+      { id: "orders", route: "/orders" },
+      { id: "new-order", route: "/orders/new", size: { width: 1280, height: 800 }, clip: 4,
+        steps: [{ fill: '[name="email"]', value: "ada@example.com" }, { click: 'button[type="submit"]' }] },
+    ],
+  });
+  ```
+
+  `id` is a word (letters, digits, `-`, `_`) and names the file; `route` is
+  a path in the app starting with `/`, joined under the project's base URL
+  (`//…` and `..` are refused); `size` is the page size in CSS pixels
+  (default the project's page size; headless Chrome cannot make a window
+  narrower than about 500 pixels); `steps` run in order before the capture:
+  `{ click }` and `{ fill, value }` take a selector, `{ press }` a key,
+  `{ wait }` milliseconds. Without `clip` the screen is a still,
+  `screens/<id>.png`, at device scale 2, taken once the page has settled
+  after the steps. With `clip` (seconds, up to 20) it is that many seconds
+  of the page **after** the steps, recorded with tab capture and saved as
+  `screens/<id>.webm` (VP9, 30 fps, no sound). A clip starts as soon as the
+  steps are done (with none, once the page has loaded and settled), without
+  waiting for the page to settle again, so it shows what the steps set off;
+  end the steps with `{ wait }` to start it later.
+- **A file you supply**: put `screens/<id>.png`, `.jpg`, `.webp`, `.webm`
+  or `.mp4` in the scene's folder (for a project without an app, or a
+  screen the kit cannot reach).
+- **Drawn in the scene**: `drawnScreen({ width, height, draw(ctx, t) })` is
+  a canvas of that many pixels, cleared and drawn again from t on every
+  frame, for a screen that moves with the story (the example's order list).
+
+`await screenTexture("orders")` in `build()` looks for `screens/orders.png`,
+`.jpg`, `.webp`, `.webm` and `.mp4`, in that order (a still wins over a
+clip), and fails with the file to add, or the `scene screens` command to
+run, when there is none. A clip never plays: before every frame it is
+seeked to the centre of its frame at scene time t, and holds its last frame
+past its end, so frames stay the same on every run; its frame rate is
+`screenTexture(id, { fps })`, default 30 (the browser cannot read it from
+the file). Use `.webm` (VP9): an `.mp4` (H.264) plays only in Google
+Chrome, not in Playwright's Chromium.
+
+**Own colours.** Screens and pictures show the colours of their files:
+they are left out of `look`'s exposure, grade and grain and of tone
+mapping, so an app screen or a logo looks as it does in the app. What lies
+over them (glass, effects, tags, a solid in front) and the glow of bloom
+are finished as anywhere else, and a defocused screen's edge blurs like
+its picture. For a screen mesh of your own (a monitor in a world's model,
+say, given `map: await screenTexture("orders")`), `keepColours(mesh)` does
+the same; `keepColours(mesh, texture)` keeps only the opaque parts of a
+PNG.
+
+**Images.** Two folders hold pictures, for different jobs:
+
+- `assets/images/` (or `worlds/<world>/assets/images/`): images **shown in
+  the world**, such as the project's logo on a wall, product or team
+  photos, illustrations, or a wood, concrete or fabric texture. PNG, JPEG
+  or WebP (PNG for transparency); SVG is refused, so export it as a PNG
+  (2048 pixels wide is plenty). `await imageTexture("assets/images/logo.png")`
+  in `build()` gives a texture for any material's `map`;
+  `imageTexture(path, { repeat: [4, 2] })` tiles it across a surface, and
+  `color: false` reads data such as a roughness map. `picture({ texture,
+  width, at?, turn?, frame? })` hangs it as a poster, sign or logo: a plane
+  `width` metres wide at the image's own proportions, transparent areas
+  clear, with an optional thin frame. A picture is unlit: light and shadow
+  do not change it, and it keeps its file's colours (above). Images are
+  inlined into the bundle.
+- `reference/` (or `worlds/<world>/reference/`): images the set is
+  **modelled after**, never drawn into the frame. They guide the shapes,
+  proportions, colours, materials and props of the set in code. They stay
+  out of the bundle and the scene's hash.
+
+**Sets built in Blender.** A set can also be modelled by a Python script
+run in Blender, with its light baked: soft daylight, bounce light and
+contact shadows that real-time light cannot give. Blender (4.2 or later) is
+optional; without it, build the set in code with the parts above.
+
+| File (in `scenes/<name>/` or `worlds/<world>/`) | What                                                                  |
+| ----------------------------------------------- | --------------------------------------------------------------------- |
+| `set/build.py`                                  | Defines `build(layout)`: models the set and returns its static groups |
+| `set/layout.json`                               | Data `build` reads (sizes, time of day, seeds); optional, default `{}` |
+| `assets/set.glb`                                | The set, written by `scene assets`                                    |
+| `assets/lightmaps.json`, `assets/lightmaps/`    | Its baked light: one PNG per static group                             |
+
+`build(layout)` models the set with the kit's helpers (`blender/common.py`:
+`box`, `cylinder`, `plane`, `mat`, `empty`, `join`; `blender/bake.py`:
+`add_sky`, `add_sun`) in the runtime's coordinates (metres, +Y up, the front
+toward +Z), and returns a list of static groups: each is one mesh made with
+`join(name, objects)` and gets one lightmap (`obj["lightmap_size"] = 2048`
+sets its size; default about 48 texels per metre). A mesh in a group keeps
+one UV map; one with two or more is refused (the lightmap becomes its
+second). `empty("anchor_<name>", at)` marks a point the scene reads by name.
+`add_sky(time)` lights the set from every side (`morning`, `noon`,
+`afternoon`, `evening`, `overcast` or `night`); `add_sun(direction, energy,
+angle=1.5)` adds direct light and shadows along `direction`, softer with a
+larger `angle` in degrees. Only when the build adds no sky and no light at
+all does the bake use an afternoon sky and a default sun (a build with just
+a sun gets no sky light; one with just a sky gets no sun). Neither is exported: the light lives in the lightmaps.
+
+```python
+from bake import add_sky, add_sun
+from common import box, empty, join, mat, plane
+
+def build(layout):
+    add_sky("afternoon")
+    add_sun((1, -0.7, 0.25), 4.5)
+    floor = plane("floor", 8, 6, (0, 0, 0), mat("floor", "#c4b29a"), facing="+Y")
+    counter = box("counter", (2.6, 1.0, 0.7), (-1.7, 0, 0.7), mat("wood", "#a27a55"), bevel=0.01)
+    empty("anchor_counter", (-1.25, 1.0, 0.7))
+    return [join("static_shop", [floor, counter])]
+```
+
+The kit's helper folder comes first on Blender's module path: a set
+folder's own `common.py`, `bake.py` or `export.py` is never imported (give
+your own modules other names).
+
+`scene assets <name>` runs your Blender headless (`--factory-startup`: your
+preferences and add-ons are not loaded) on `scenes/<name>/set/`, or
+`worlds/<name>/set/` (`--world` when a scene and a world share the name),
+and writes `assets/`. It bakes each group with Cycles on the GPU when there
+is one (96 samples): minutes, about 2 for the `shop-floor` example on an
+Apple M1 Pro, and longer on a CPU or for a bigger set. `--no-bake` takes
+seconds to check shapes and anchors, but writes no lightmaps and removes
+the last bake's (the new build's UVs may not fit them; it prints a `BUILD`
+line when it does): the light is
+not final until you bake (a scene that adds no lights shows the set almost
+black). Blender is found through `BLENDER` (in `.env.local`; when
+set, nothing else is tried), `blender` on `PATH`, then where it installs
+(`/Applications/Blender.app` on macOS, `C:\Program Files\Blender
+Foundation\Blender <version>` on Windows, `/snap/bin`, `/usr/bin` or
+`/opt/blender` on Linux); `doctor` shows which. Runcast never downloads it.
+`BLENDER` must name the program itself (`blender.exe` on Windows, not a
+`.cmd` or `.bat` file, which cannot start without a shell).
+Commit `assets/` with the scene if you wish, so the scene renders where
+Blender is not installed; the scene is recorded again when its files
+change.
+
+In `scene.ts`, `await loadSet()` in `build()` reads the scene's `assets/`
+(a world's when the scene names one; `loadSet("scene")` for its own) and
+gives `root` (add it to the scene), `anchors` (each `anchor_<name>` as a
+point, `anchors.counter`) and `nodes` (every object by its Blender name).
+The baked light is in the set's materials, so a baked set needs no lights:
+lights you add light it a second time. Light what moves with an environment
+map instead, the baked set itself seen from the middle of the room
+(`new THREE.PMREMGenerator(renderer).fromScene(scene, 0, 0.1, 30, { position })`):
+baked surfaces take almost none of it. Nothing that moves casts a shadow on
+a baked set; lay a soft dark disc under it (the example does). A monitor
+modelled in the set shows a screen when you give its face's mesh (from
+`nodes`) `map: await screenTexture("orders")` and `keepColours(mesh)`. The
+set must be one glTF Binary (`.glb`) with its buffers and textures inside
+(one that needs an outside file is refused) and without compression: Draco,
+KTX2 and meshopt are not supported, so export without them (the kit's export
+uses none).
+
+`.kit/examples/scene-3d/shop-floor/` is a complete example: a shop with a
+counter, shelves and a doorway to a back room, lit by an afternoon sky and a
+sun through its window, and a parcel (in code) that crosses it from the
+counter to a shelf. It comes without `assets/`: copy the folder to
+`scenes/shop-floor/`, run `scene assets shop-floor`, then
+`scene check shop-floor`.
+
+**Commands** (on a 2D scene, `check` and `still` say it is one and stop):
+
+```bash
+node tests/recording/.kit/cli.ts scene screens orders          # capture the app screens the scene lists into screens/
+node tests/recording/.kit/cli.ts scene assets orders           # build and bake its Blender set into assets/ (minutes)
+node tests/recording/.kit/cli.ts scene check orders            # the same frame three times, time per frame
+node tests/recording/.kit/cli.ts scene still orders --at 1500  # one frame: .captures/scene-orders/still-1500.png
+node tests/recording/.kit/cli.ts scene preview orders          # draft capture, beats sheet, draft MP4
+node tests/recording/.kit/cli.ts scene render orders           # full quality: videos/scene-orders.mp4
+```
+
+- `scene screens <name> [--only a,b]` opens the running app at the base
+  URL in headless Chrome, signed in from the saved session (`session`) when
+  there is one, and captures the screens the scene lists (or only those
+  named) into `screens/`. It opens only the listed routes, under the base
+  URL, and stops when a page or a step lands outside the app (on another
+  origin, or on the sign-in page: save the session first); the request may
+  already have been sent by then. A window a step opens (a link to a new
+  tab) is closed at once, with a line saying so: the screen is captured
+  from the route's page. The pages load what they normally load. A screen
+  with a key it does not take (`clips: 4`) fails the contract check.
+  A captured id's other files in `screens/` (`<id>.png`, `.jpg`, `.webp`,
+  `.webm`, `.mp4`) are removed, so the new capture is the one shown; each
+  is printed. Screens captured before a failing one stay. Only this command
+  opens the app for a scene: a scene does not change when the app does
+  until you capture again (a new capture changes the scene's files, so its
+  next render records it again). Commit `screens/` with the scene if you wish;
+  the pictures show what the app showed (nothing is blurred).
+- `scene check <name>` draws the frame in the middle of the longest beat
+  three times, with other frames between, and fails unless all three are
+  identical (`state leaks between frames: …`, then how the draws differ:
+  how many pixels, by how much, and where). It prints the renderer, the
+  time per frame and how long a render takes: run it first.
+- `scene still <name> --at <ms>`: one full-quality frame, for when a
+  browser cannot open the page at `?t=<ms>`. The scene's next capture
+  replaces its folder, stills included.
+- `scene preview <name>`: a draft capture (half the size and frame rate,
+  1x supersampling), then the beats sheet and the draft MP4 as for 2D. The
+  draft replaces a full-quality capture, so the next `scene render` or
+  video render records the scene at full quality again (minutes).
+- `scene render <name> [--gif] [--bare]`: full quality, captured again only
+  when the scene, its world, the page size, frame scale, supersampling,
+  frame rate, headline setting or the kit's runtime changed.
+- `--headlines` (preview, render, still): the scene with its headlines, as
+  `<name>@headlines` (`.captures/scene-<name>@headlines/`,
+  `videos/scene-<name>@headlines.mp4`).
+- `--allow-software`: lets WebGL run in software for this run (see GPU).
+- `<name>` comes right after the command and is the scene's folder name in
+  `scenes/` (or the world's in `worlds/`). A path (`/`, `\`, a name
+  starting with `.`) or a flag in its place is refused.
+
+**Frames.** Every frame is drawn at the video's output size (1920×1080,
+vertical 1080×1920), whatever the page size: the device scale is set to
+reach it (`REC_FRAME_SCALE` overrides it), with 2x supersampling inside
+WebGL (`REC_FRAME_SS`; a draft uses 1x). The frame rate is the video's,
+`REC_VIDEO_FPS` (default 30); a 3D film looks smoother with
+`REC_VIDEO_FPS=60`. Each frame is screenshotted in headless Chrome and
+piped to ffmpeg (a near-lossless `capture/screen.mp4`); nothing on your
+screen is recorded.
+
+**GPU.** WebGL runs on the GPU (Metal on macOS, Direct3D 11 on Windows,
+Vulkan on Linux), and every capture prints the renderer (`WebGL: …`). A
+software renderer (SwiftShader, llvmpipe) fails the capture unless
+`--allow-software` or `REC_ALLOW_SOFTWARE=1` is given; it works, far more
+slowly. With software allowed, a Chrome whose GPU flags give no WebGL 2 at
+all (no GPU or no driver: a virtual machine, WSL, CI) is started once more
+with SwiftShader. On an Apple M1 Pro a 1080p frame takes about 0.5 s at 2x
+supersampling (about 350 ms at 1x), so a 20 s scene at 60 fps (1200 frames)
+renders in about 10 minutes. `scene check` prints the estimate for the
+scene and computer at hand. `node .kit/scripts/gpu.ts [--allow-software]`
+prints the renderer a capture would get.
+
+**A frame that does not draw fails the capture.** The first frame may take
+up to 5 minutes (it also builds the set and compiles the shaders), every
+other frame up to 2 minutes; past that the capture stops with the frame's
+number and time (`Frame 412 of 601 (13700 ms) did not draw within 120 s`),
+instead of waiting forever. That happens when the GPU stops answering
+(the computer slept during a long render, the GPU driver restarted) or a
+texture or clip never loads: run it again, with the computer kept awake. A
+GPU reset during a capture (WebGL context lost) and a crashed page fail it
+the same way, so no blank frames are written. A screen clip must load, and
+show each frame, within 30 s.
 
 ## Starting from a step
 
@@ -477,7 +904,9 @@ seeded `localStorage` wins); the `session` command itself always signs in.
 Scenarios of such projects start with `steps.open({ path })` instead of
 `steps.login()`; a project without a login scenario starts from
 `templates/session/start.spec.ts`. When a run lands on the sign-in page it
-stops with "the saved session has expired": save it again.
+stops with "the saved session has expired": save it again. A project with
+no app has nothing to sign in to: `session` refuses to run there (except
+`--clear`).
 
 ## Writing scenarios
 
@@ -620,11 +1049,14 @@ The full rules are in the `runcast-scenario` skill (`skills/runcast-scenario/SKI
 | `REC_PAGE_SIZE`                             | `1920x1080`        | Landscape page size in CSS pixels, in every mode (vertical: 540x960). Screen capture: tests take the newest landscape recording's |
 | `REC_PAGE_WIDTH`                            | —                  | Instead of `REC_PAGE_SIZE`: that width at 16:9                  |
 | `REC_SCALE`                                 | `1.5`              | Tab capture: video pixels per CSS pixel, 1 to 3 (1.5: 2880x1620 for 1920x1080; 2 for sharp vertical videos) |
-| `REC_VIDEO_FPS`, `REC_SCREEN`               | `30`, auto         | Output frame rate; screen capture: ffmpeg's screen index (macOS; Windows `ddagrab`: `0` = main screen) |
+| `REC_VIDEO_FPS`, `REC_SCREEN`               | `30`, auto         | Output frame rate (and a 3D scene's capture rate: `60` for a 3D film); screen capture: ffmpeg's screen index (macOS; Windows `ddagrab`: `0` = main screen) |
+| `REC_FRAME_SCALE`                           | output size        | 3D scenes: device scale of the frames (default: the scale that makes them 1920x1080, vertical 1080x1920; halved for a draft) |
+| `REC_FRAME_SS`                              | `2`                | 3D scenes: WebGL supersampling (a draft uses `1`)              |
+| `REC_ALLOW_SOFTWARE`                        | —                  | `1`: 3D scenes may render with software WebGL, slowly (as `--allow-software`) |
 | `REC_WIN_GRABBER`                           | auto               | Screen capture on Windows: `ddagrab` or `gdigrab`; auto tries `ddagrab` first |
 | `REC_CAPTURE_OFFSET`                        | `0,0`              | Screen capture: moves the recorded area by `x,y` screen pixels, when a window frame shifts the page |
 | `REC_CHANNEL`                               | `chrome`           | Browser: `chrome` (Google Chrome) or `chromium` (Playwright's) |
-| `REC_SESSION`                               | —                  | `1`: every scenario and `explore` start from the saved session (`.auth/session.json`) |
+| `REC_SESSION`                               | —                  | `1`: every scenario and `explore` start from the saved session (`.auth/session.json`); ignored with no app |
 | `REC_XVFB_SIZE`                             | `1920x1080`        | Screen capture on Linux without a screen: the Xvfb page area, in CSS pixels |
 | `REC_XVFB_SCALE`                            | `1`                | Screen capture on Linux without a screen: `2` draws the page at 2x, like Retina |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | —                  | For `node tests/recording/.kit/cli.ts narration generate`      |

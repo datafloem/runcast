@@ -1,6 +1,6 @@
 ---
 name: runcast-setup
-description: Sets up Runcast in a web app project, or refreshes it — installs the kit, studies the app's code (routes, forms, labels, sign-in, start-up state, brand) and writes the project's recording.config.ts, login helper and step, a login scenario and PROJECT.md (screen map, known forms, selectors, known behaviours, helper and step catalogs), then verifies it with a test run. Use when someone adds Runcast to a project, says "set up recordings / demo videos / e2e recordings for this app", when PROJECT.md is missing or stale, or when the login or app structure changed.
+description: Sets up Runcast in a web app project, or in a project with no app (a film of scenes and cards), or refreshes it — installs the kit, studies the app's code (routes, forms, labels, sign-in, start-up state, brand) and writes the project's recording.config.ts, login helper and step, a login scenario and PROJECT.md (screen map, known forms, selectors, known behaviours, helper and step catalogs), then verifies it with a test run. Asks first whether there is an app to record; with none it writes a product-level PROJECT.md and a starter film. Use when someone adds Runcast to a project, says "set up recordings / demo videos / e2e recordings for this app", when PROJECT.md is missing or stale, or when the login or app structure changed.
 ---
 
 # Setting up Runcast in a project
@@ -16,7 +16,63 @@ to it. This skill creates and maintains that folder. When it is done, the
 Talk with the user in their language; write code, comments and `PROJECT.md`
 in English.
 
-## 0. Source code or live site
+## 0. Is there an app to record?
+
+Ask first: "Is there a web app to record, or is this a film about a product
+with no app (a service, a device, an API)?"
+
+- **No app:** follow "A project with no app" below, then step 5.
+- **An app:** go on with "Source code or live site".
+
+### A project with no app
+
+1. Ask where the recording folder should go (suggest `tests/recording`) and
+   the product's name. Tell the user the first run builds the runtime in
+   `~/.cache/runcast/` (see step 1) and run, from the project root:
+   `node <kit>/cli.ts setup --no-app --dir <recording folder> --name "<Product>"`
+   (find `<kit>/cli.ts` as in step 1). It writes no `baseURL` and no sign-in
+   files (`helpers/auth.ts`, `steps/auth.ts`, `scenarios/login.spec.ts`), and
+   a starter film, `scenarios/film.spec.ts`: an intro card, the 3D opening
+   scene `scenes/opening/` (blocks in the brand colour, the product's name
+   as its headline) and an outro card.
+   - `--no-app` with `--base-url` is refused. `--no-app` over a folder whose
+     `recording.config.ts` has a `baseURL` is refused too, unless `--force`
+     (it writes the no-app files over the project's and names the sign-in
+     files left to delete). Do not use `--force` without the user's OK.
+2. Read what `doctor` printed at the end of setup:
+   - `✓ No app: scenes and cards only` and `– .env.local not needed
+     (optional)`: nothing to fix; `.env.local` holds only optional settings
+     (an ElevenLabs key).
+   - `– Blender: <path> (scene assets)` or `– Blender not found`:
+     informational. Blender is needed only to bake a 3D set
+     (`scene assets`); it is never downloaded.
+   - `✓ WebGL: <renderer>`: 3D scenes render on the GPU. A software
+     renderer (the line says 3D scenes need `--allow-software`) works but
+     is far slower; "WebGL 2 is not available" means 3D scenes cannot be
+     captured here. Tell the user which it is.
+   - `✗ APP_BASE_URL is empty`: only in an app project; remove the line
+     from `.env.local` or give the app's URL.
+3. Write `PROJECT.md` about the **product**, not screens: the product and
+   what it does, brand (colour, logo, tone), the words the product uses for
+   its things, the audience, and the claims that are true today (and where
+   they are shown to be true). No screens, routes or selectors; there is no
+   app to look at. Ask the user for what you cannot read from the workspace
+   (a README, a website, the brand files). Keep it factual and short; fill
+   the template's sections and leave its scene catalog as it is.
+4. Set the brand in `recording.config.ts` (`brand`: colour and logo, confirm
+   with the user).
+5. Verify (the typecheck of step 4.1 applies): run the starter film's test,
+   `node <recording folder>/.kit/cli.ts test film`. It checks each scene's
+   contract and builds a 3D scene's bundle; no frames are drawn. Offer a
+   short video check, `node <recording folder>/.kit/cli.ts video film --render`
+   (needs ffmpeg and WebGL 2; add `--allow-software` where WebGL runs in
+   software), and look at a frame of `videos/film.mp4`.
+6. Hand over as in step 5: new films start with the `runcast-plan` skill;
+   scenes are written with `runcast-scene-3d` (3D) and `runcast-scene` (2D).
+   In a project with no app only scenes and cards exist: `steps.open()`,
+   `explore`, `session` and `scene screens` refuse to run.
+
+## 0b. Source code or live site
 
 Look for the app's source in the workspace yourself (a web app's package or
 build files, routes, pages); do not ask about it. If you find it, go on with
@@ -95,7 +151,10 @@ Then write the project layer (step 3) and verify (step 4) as for any app.
    `node <recording folder>/.kit/cli.ts doctor`): Node 22.18+, ffmpeg (video,
    narration; Windows: `winget install Gyan.FFmpeg`), Xvfb on Linux without a
    screen (only for `REC_CAPTURE=screen`), Google Chrome (or
-   `REC_CHANNEL=chromium`), `.env.local`. Ask before installing anything
+   `REC_CHANNEL=chromium`), `.env.local` (an app project; a project with no
+   app prints `✓ No app: scenes and cards only` and needs none), Blender
+   (informational, only for baking 3D sets) and the WebGL renderer (3D
+   scenes need a GPU, or `--allow-software`). Ask before installing anything
    system-wide.
 
 Run setup again after a kit update, or when `.kit` is missing (a fresh clone):

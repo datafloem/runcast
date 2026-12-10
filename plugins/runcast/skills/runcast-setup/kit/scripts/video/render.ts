@@ -1,6 +1,7 @@
-// Turns a video-mode capture (screen recording + events.json) into an MP4: framed,
-// with a camera that zooms to the action, a drawn cursor with click ripples,
-// and the scenario's voice-over clips placed at their steps.
+// Turns a video-mode capture (screen recording + events.json) into an MP4:
+// framed (full-bleed for a project with no app), with a camera that zooms to
+// the action, a drawn cursor with click ripples, and the scenario's
+// voice-over clips placed at their steps.
 //
 //   node <recording folder>/.kit/cli.ts render [<scenario or capture folder>] [--check | --draft] [--steps <a>-<b>]
 //
@@ -136,6 +137,13 @@ interface CaptureFile {
 
 /** A frame source: the app's tab, the stage tab, or a scene added at render time. */
 type SourceName = Source;
+/** A recorded source's video: its file, where it starts on its clock, and its pixel size. */
+interface RecordedTab {
+  file: string;
+  startMs: number;
+  width: number;
+  height: number;
+}
 type SourceTransition = "fade" | "slide" | "cube" | "cut" | "lift";
 
 interface CaptureDialog {
@@ -239,7 +247,11 @@ interface Prepared {
 /** Reads a capture folder and builds its time map, camera and drawing. */
 async function prepare(
   captureDir: string,
-  /** bare: the page alone, filling the frame (no background, no rounded frame). */
+  /**
+   * bare: the page alone, filling the frame (no background, no rounded
+   * frame). Default: bare for a project with no app (no baseURL: a film of
+   * scenes and cards), framed otherwise.
+   */
   options: { bare?: boolean } = {},
 ): Promise<Prepared> {
   const loaded = JSON.parse(
@@ -255,25 +267,33 @@ async function prepare(
 
   // Scenes added at render time: each from its own capture, recorded now
   // when missing, changed or of another page size; the take gets their
-  // current lengths and beats.
-  const sceneTabs: Record<string, { file: string; startMs: number }> = {};
+  // current lengths and beats. Each is read at its own pixel size: a 3D
+  // scene is captured at the output size, larger than the take.
+  const sceneTabs: Record<string, RecordedTab> = {};
   let take = { capture: loaded, steps: stepsData?.steps ?? [] };
   if (loaded.scenes?.length) {
     const current = new Map<string, SceneNow>();
     for (const name of new Set(loaded.scenes.map((s) => s.name))) {
-      if (!sceneCaptureFresh(RECORDING_DIR, name, loaded.viewport, loaded.scale)) {
+      if (!sceneCaptureFresh(RECORDING_DIR, name, loaded.viewport, loaded.scale, stepsData?.format)) {
         console.log(`Recording scene ${name} (new or changed)...`);
-        await recordSceneCapture(project, name, { viewport: loaded.viewport, scale: loaded.scale });
+        await recordSceneCapture(project, name, {
+          viewport: loaded.viewport,
+          scale: loaded.scale,
+          format: resolveFormat(stepsData?.format),
+        });
       }
       const info = readSceneCapture(RECORDING_DIR, name)!;
       const sceneDir = path.join(sceneCaptureRoot(RECORDING_DIR, name), "capture");
       const sceneEvents = JSON.parse(
         readFileSync(path.join(sceneDir, "events.json"), "utf-8"),
-      ) as { video: { file: string; startMs: number } };
+      ) as { video: { file: string; startMs: number; width: number; height: number } };
       current.set(name, { duration: info.duration, beats: info.beats, startMs: info.startMs });
       sceneTabs[`scene:${name}`] = {
         file: path.join(sceneDir, sceneEvents.video.file),
         startMs: sceneEvents.video.startMs,
+        // A capture that names no size is read at the take's, as before.
+        width: sceneEvents.video.width || loaded.video.width,
+        height: sceneEvents.video.height || loaded.video.height,
       };
     }
     take = applyScenes(loaded, take.steps, current);
@@ -292,11 +312,14 @@ async function prepare(
   const format = resolveFormat(stepsData?.format);
   const { viewport, scale } = capture;
   const framed = layoutFor(format, viewport);
-  const layout: Layout = options.bare
+  // Bare, the content is the whole frame; the camera's base view takes the
+  // frame's shape, so a page of another shape is not stretched.
+  const layout: Layout = (options.bare ?? !project.baseURL)
     ? {
         ...framed,
         content: { x: 0, y: 0, w: framed.width, h: framed.height },
         radius: 0,
+        view: baseView(viewport, framed.width / framed.height),
       }
     : framed;
   const { width: OUT_WIDTH, height: OUT_HEIGHT } = layout;
@@ -455,28 +478,41 @@ async function prepare(
   // The frame shown just before a cut, faded out over the first frames after it.
   const beforeCut = createCanvas(OUT_WIDTH, OUT_HEIGHT);
   let cutFadeFrom = -Infinity;
+  // Each recorded tab: its file, its start, its pixel size, and the canvas
+  // its frame goes to. The app and the stage are the take's size.
   const { width: videoW, height: videoH } = capture.video;
-  // Each recorded tab: its file, its start, and the canvas its frame goes to.
   const stageFile = capture.stage ? path.join(captureDir, capture.stage.file) : null;
-  const tabs: Record<string, { file: string; startMs: number } | null> = {
-    app: { file: videoFile, startMs: capture.video.startMs },
+  const tabs: Record<string, RecordedTab | null> = {
+    app: { file: videoFile, startMs: capture.video.startMs, width: videoW, height: videoH },
     stage:
       capture.stage && stageFile && existsSync(stageFile)
-        ? { file: stageFile, startMs: capture.stage.startMs }
+        ? { file: stageFile, startMs: capture.stage.startMs, width: videoW, height: videoH }
         : null,
     ...sceneTabs,
+  };
+  /** Tab `which`'s pixel size (the take's for a tab not recorded). */
+  const sizeOf = (which: SourceName) => tabs[which] ?? { width: videoW, height: videoH };
+  /**
+   * Source pixels per page pixel of tab `which`: the take's scale for a tab
+   * of the take's size (as before), else its own width over the page's.
+   */
+  const sourceScale = (which: SourceName) => {
+    const { width, height } = sizeOf(which);
+    return width === videoW && height === videoH ? scale : width / viewport.width;
   };
   const canvases = new Map<string, Canvas>();
   const canvasOf = (which: SourceName) => {
     let canvas = canvases.get(which);
     if (!canvas) {
-      canvas = createCanvas(videoW, videoH);
+      const { width, height } = sizeOf(which);
+      canvas = createCanvas(width, height);
       canvases.set(which, canvas);
     }
     return canvas;
   };
   const hasFrame = new Set<string>();
   const putFrame = (frame: Buffer, which: SourceName) => {
+    const { width, height } = sizeOf(which);
     const pixels = new Uint8ClampedArray(
       frame.buffer,
       frame.byteOffset,
@@ -484,7 +520,7 @@ async function prepare(
     );
     canvasOf(which)
       .getContext("2d")
-      .putImageData(new ImageData(pixels, videoW, videoH), 0, 0);
+      .putImageData(new ImageData(pixels, width, height), 0, 0);
     hasFrame.add(which);
   };
 
@@ -494,7 +530,7 @@ async function prepare(
   const streamTab = (which: SourceName, fromFileMs: number) => {
     const tab = tabs[which]!;
     const open = (index: number) =>
-      readFrames(tab.file, tab.startMs, videoW, videoH, (index * 1000) / FPS, FPS);
+      readFrames(tab.file, tab.startMs, tab.width, tab.height, (index * 1000) / FPS, FPS);
     const first = Math.max(0, Math.floor((fromFileMs * FPS) / 1000));
     let frames = open(first);
     /** Index of the decoded frame in its canvas (first - 1: none yet). */
@@ -553,8 +589,8 @@ async function prepare(
       const frame = await readFrameAt(
         tab.file,
         Math.max(0, fileMs - tab.startMs),
-        videoW,
-        videoH,
+        tab.width,
+        tab.height,
       );
       if (frame) putFrame(frame, which);
     },
@@ -637,12 +673,13 @@ async function prepare(
     roundedRect(ctx, contentX, contentY, contentW, contentH, layout.radius);
     ctx.clip();
     if (hasFrame.has(which)) {
+      const s = sourceScale(which);
       ctx.drawImage(
         canvasOf(which),
-        x0 * scale,
-        y0 * scale,
-        visibleW * scale,
-        visibleH * scale,
+        x0 * s,
+        y0 * s,
+        visibleW * s,
+        visibleH * s,
         dest.x,
         dest.y,
         dest.w,
@@ -994,7 +1031,8 @@ async function prepare(
 }
 
 /**
- * Renders one capture folder; returns the MP4 path. `draft`: half size,
+ * Renders one capture folder; returns the MP4 path. `bare`: the page fills
+ * the frame (default: when the project has no app). `draft`: half size,
  * quick encode, to videos/<name>.draft.mp4. `steps` [a, b] (1-based, recorded
  * steps): only from step a's start to step b's end, no cards, to
  * videos/<name>.steps-a-b.mp4 (or the draft file).

@@ -130,6 +130,21 @@ shows each step separately in the Playwright report.
   can open the video or follow another scene directly. `live: true` plays
   it on the stage tab during the take instead (only when it must react to
   the take). Test mode checks that the scene loads and keeps its contract.
+- **3D scenes (optional):** the same `steps.scene` shows a 3D scene (a
+  folder with a `scene.ts`; written and checked with the `runcast-scene-3d`
+  skill). `steps.scene({ name: "opening", headlines: true })` shows its
+  headlines, for a film without voice-over; other options are as above
+  (`id`, `title`, `transition`, `back`). `name` cannot contain `@`. The
+  bundle is built when the step runs, and test mode checks the scene's
+  contract. A 3D headline sits where a landscape caption sits: use one or
+  the other, never both.
+- **A scenario of scenes and cards only:** a film needs no `open()` and no
+  page; its steps are `steps.scene(...)`, title cards and `hold`. Order them
+  as the plan's table does. In a project with no app (`recording.config.ts`
+  has no `baseURL`) this is the only kind of scenario: `steps.open()` refuses
+  (even with an absolute URL), and so do `explore`, `session` and
+  `scene screens`. Write them with the template's `steps/index.ts`
+  (`scene`, `hold`) and run `test film`, then `video film --render`.
 - **App sound (optional):** if the scenario text says "App sound: yes", pass
   `appAudio: { volume, duckTo }` (defaults 1 and 0.3). The app's own sound
   (always captured with the tab, kept off the speakers while recording) is mixed under the

@@ -14,6 +14,11 @@ frame, look, captions and voice-over, and joins the app's footage with a
 transition. The scenario shows it with `scene({ name })` (see the
 `runcast-scenario` skill); `scene render` makes it a video or GIF of its own.
 
+A scene that needs depth, light, a camera moving through a place, a world
+several scenes share, or the app's screens on monitors in that world is a
+**3D scene** (`scene.ts` with three.js, captured frame by frame): use the
+`runcast-scene-3d` skill for it. This skill covers flat HTML scenes.
+
 The scene is added when the video is rendered, not during the take: `render`
 records it on its own (into `.captures/scene-<name>/`) when it is new or its
 files changed. **Change a scene, then just render again**: no new take,

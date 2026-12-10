@@ -147,3 +147,17 @@ test("only the saved sign-in page means the session expired", async () => {
   assert.equal(await sessionExpired(page, { origin: site.idpUrl, pathPattern: "/signin" }), true, "the provider's page");
   await page.close();
 });
+
+test("a project with no app has nothing to sign in to", async () => {
+  const { manualSession } = await import("../scripts/session.ts");
+  const dir = mkdtempSync(path.join(tmpdir(), "runcast-no-app-session-"));
+  try {
+    await assert.rejects(
+      manualSession({ dir, name: "Demo" }, { headless: true }),
+      /^Error: This project has no app \(recording\.config\.ts has no baseURL\): .* There is nothing to sign in to: run the scenarios without a session\.$/,
+    );
+    assert.equal(readSession(dir), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -19,7 +19,8 @@ jobs:
     # This name is the required status check in .github/rulesets/main.json.
     name: check
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The 3D scene tests draw WebGL in software here (no GPU on the runner): slower than on a desktop.
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -51,6 +52,11 @@ jobs:
       # ffmpeg / ffprobe; the audio tests run ffmpeg filters.
       - name: Install ffmpeg
         run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+
+      # The renderer the 3D scene tests get (they allow software: SwiftShader on a runner
+      # without a GPU), in the log. Informational: the tests themselves fail without WebGL 2.
+      - name: WebGL renderer
+        run: node "$KIT/scripts/gpu.ts" --allow-software || true
 
       - name: Unit tests of the kit
         run: node --test "$KIT/test/*.test.ts"

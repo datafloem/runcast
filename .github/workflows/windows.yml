@@ -2,7 +2,10 @@ name: Windows
 
 # Runcast on Windows: setup, test and rehearsal must pass. Video recording on
 # the runner is a smoke test only (no real screen or GPU), so a failed video
-# doesn't fail the job; its frames and logs are uploaded for review.
+# doesn't fail the job; its frames and logs are uploaded for review. 3D scenes
+# are not checked here: without a GPU the runner draws WebGL with Microsoft's
+# software renderer, whose draws of the same frame differed (the Linux job
+# checks 3D scenes in SwiftShader).
 on:
   workflow_dispatch:
   pull_request:

@@ -1,13 +1,14 @@
 // A scene's own capture: .captures/scene-<name>/ (capture/, steps.json with a
 // step per beat, scene.json). Written by `scene preview` / `scene render`,
 // and by the renderer when a take shows a scene added at render time and its
-// capture is missing or out of date.
+// capture is missing or out of date. A 2D scene is recorded in a tab
+// capture; a scene with seek (3D) frame by frame (frame-capture.ts).
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "@playwright/test";
-import { captureRootFor, type ProjectConfig } from "../../core/project.ts";
-import { brandStyle, sceneFile, sceneHash, sceneProblems } from "../../core/scene-contract.ts";
+import type { ProjectConfig } from "../../core/project.ts";
+import { brandStyle, sceneFile, sceneHash, sceneInputsHash, sceneProblems } from "../../core/scene-contract.ts";
 import {
   blockNetwork,
   captureChannel,
@@ -16,9 +17,17 @@ import {
   TAB_CAPTURE_ARGS,
   TAB_CAPTURE_IGNORED_ARGS,
 } from "../../core/tab-capture.ts";
+import {
+  frameSettings,
+  kitId,
+  LEAD_MS,
+  recordFrameCapture,
+  sceneCaptureRoot,
+  videoFps,
+  type FrameInfo,
+} from "./frame-capture.ts";
 
-/** Still frame kept before the scene starts and after it ends. */
-const LEAD_MS = 400;
+export { sceneCaptureRoot };
 
 /** scene.json: what the renderer needs to put the scene into a video. */
 export interface SceneCaptureInfo {
@@ -30,10 +39,8 @@ export interface SceneCaptureInfo {
   beats: Array<{ id: string; at: number }>;
   viewport: { width: number; height: number };
   scale: number;
-}
-
-export function sceneCaptureRoot(projectDir: string, name: string): string {
-  return captureRootFor(projectDir, `scene-${name}`);
+  /** How the frames were made, for a 3D scene captured frame by frame. */
+  frames?: FrameInfo;
 }
 
 /** The scene's capture info, or null when it is missing. */
@@ -49,27 +56,70 @@ export function readSceneCapture(projectDir: string, name: string): SceneCapture
 
 /**
  * Whether the scene's capture can be used for a video of this page size and
- * scale: recorded from the scene folder as it is now, at the same size.
+ * scale: recorded from the scene folder (and its world) as they are now, at
+ * the same size. A capture made frame by frame (a 3D scene) is also keyed on
+ * the frame settings for `format` (scale, supersampling), the frame rate,
+ * the headline setting and the kit's runtime: the take's `scale` does not
+ * apply to it.
  */
 export function sceneCaptureFresh(
   projectDir: string,
   name: string,
   viewport: { width: number; height: number },
   scale: number,
+  format?: string,
 ): boolean {
   const info = readSceneCapture(projectDir, name);
   if (!info) return false;
-  const dir = path.dirname(sceneFile(projectDir, name));
-  return (
-    existsSync(dir) &&
-    info.hash === sceneHash(dir) &&
+  let hash: string;
+  try {
+    hash = sceneInputsHash(projectDir, name);
+  } catch {
+    // The scene folder or its world is gone (or names none properly): record again, and the build says why.
+    return false;
+  }
+  const sameSize =
+    info.hash === hash &&
     Math.round(info.viewport.width) === Math.round(viewport.width) &&
-    Math.round(info.viewport.height) === Math.round(viewport.height) &&
-    Math.abs(info.scale - scale) < 1e-6
+    Math.round(info.viewport.height) === Math.round(viewport.height);
+  if (!sameSize) return false;
+  if (!info.frames) return Math.abs(info.scale - scale) < 1e-6;
+  const wanted = frameSettings(format, viewport);
+  return (
+    Math.abs(info.scale - wanted.scale) < 1e-6 &&
+    info.frames.ss === wanted.ss &&
+    info.frames.fps === videoFps() &&
+    !info.frames.draft &&
+    info.frames.headlines === name.endsWith("@headlines") &&
+    info.frames.kit === kitId()
   );
 }
 
-/** Records the scene alone at this page size and scale (headless Chrome, tab capture). */
+/** Whether the scene's page has seek(ms) (a quick look in a headless page). */
+async function hasSeek(file: string): Promise<boolean> {
+  const browser = await chromium.launch({ channel: captureChannel(), headless: true });
+  try {
+    const page = await browser.newPage();
+    await blockNetwork(page);
+    await page.goto(`${pathToFileURL(file).href}?record`);
+    return await page.evaluate(
+      () => typeof (window as unknown as { runcastScene?: { seek?: unknown } }).runcastScene?.seek === "function",
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
+/** Whether a scene is a 3D scene, captured frame by frame: it has a scene.ts, or its page has seek(ms). */
+export async function isFrameScene(file: string): Promise<boolean> {
+  return existsSync(path.join(path.dirname(file), "scene.ts")) || (await hasSeek(file));
+}
+
+/**
+ * Records the scene alone at this page size and scale: a scene with seek (a
+ * 3D scene) frame by frame (frame-capture.ts), any other in a headless
+ * Chrome tab capture.
+ */
 export async function recordSceneCapture(
   project: ProjectConfig,
   name: string,
@@ -77,6 +127,14 @@ export async function recordSceneCapture(
 ): Promise<SceneCaptureInfo> {
   const file = sceneFile(project.dir, name);
   if (!existsSync(file)) throw new Error(`No scene ${path.relative(process.cwd(), file)}.`);
+  if (await isFrameScene(file)) {
+    return recordFrameCapture(project, name, {
+      viewport: options.viewport,
+      format: options.format,
+      fps: videoFps(),
+      allowSoftware: process.env.REC_ALLOW_SOFTWARE === "1",
+    });
+  }
   const root = sceneCaptureRoot(project.dir, name);
   const captureDir = path.join(root, "capture");
   const browser = await chromium.launch({
