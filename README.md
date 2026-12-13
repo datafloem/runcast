@@ -16,11 +16,16 @@ You need no video editing and no screen-recording app. You don't click through
 the app yourself, and you can keep using your computer while it records:
 the browser runs hidden, in the background.
 
+**See it:** [a demo video](https://www.youtube.com/watch?v=CDfmbpcxQlk) and
+[a vertical short](https://www.youtube.com/shorts/6bkzNJN48do), both recorded
+by Runcast.
+
 ---
 
 ## Contents
 
 - [What you get](#what-you-get)
+- [Examples](#examples)
 - [How it works](#how-it-works)
 - [Requirements](#requirements)
 - [Install the plugin](#install-the-plugin)
@@ -73,6 +78,19 @@ the browser runs hidden, in the background.
   3D scenes between title cards, with headlines or a voice-over.
 - **YouTube upload** with a title, description, chapters and privacy setting
   that you approve before anything is published.
+
+## Examples
+
+Both videos were made with Runcast, from a scenario like the ones described
+below.
+
+- **Demo video (1920×1080):** [watch on YouTube](https://www.youtube.com/watch?v=CDfmbpcxQlk)
+- **Vertical video (1080×1920):** [watch on YouTube Shorts](https://www.youtube.com/shorts/6bkzNJN48do)
+
+The voice-over was generated with the ElevenLabs API, as described in
+[step 7](#7-add-a-voice-over-optional).
+
+More examples: [youtube.com/@datafloem](https://www.youtube.com/@datafloem/videos)
 
 ## How it works
 
